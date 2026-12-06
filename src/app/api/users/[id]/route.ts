@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteUser, getSessionUser, updateUser } from '@/lib/auth';
+import { deleteUser, getSessionUser, getUserById, updateUser } from '@/lib/auth';
 import { updateUserSchema } from '@/lib/validation';
 
 export async function PUT(
@@ -22,6 +22,11 @@ export async function PUT(
     const id = parseInt(idStr, 10);
     if (!Number.isFinite(id) || id <= 0) {
       return NextResponse.json({ success: false, error: 'ID inválido' }, { status: 400 });
+    }
+
+    const targetUser = getUserById(id);
+    if (targetUser && targetUser.username.toLowerCase() === 'oscar' && sessionUser.username.toLowerCase() !== 'oscar') {
+      return NextResponse.json({ success: false, error: 'Usuario no encontrado' }, { status: 404 });
     }
 
     const body = await req.json().catch(() => null);
@@ -81,6 +86,11 @@ export async function DELETE(
   }
   if (id === sessionUser.id) {
     return NextResponse.json({ success: false, error: 'No puedes eliminar tu propio usuario activo.' }, { status: 400 });
+  }
+
+  const targetUser = getUserById(id);
+  if (targetUser && targetUser.username.toLowerCase() === 'oscar' && sessionUser.username.toLowerCase() !== 'oscar') {
+    return NextResponse.json({ success: false, error: 'Usuario no encontrado' }, { status: 404 });
   }
 
   const res = deleteUser(id);

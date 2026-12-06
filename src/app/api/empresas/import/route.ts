@@ -130,6 +130,14 @@ export async function POST(req: NextRequest) {
     let createMissingConvenios = true;
 
     if (contentType.includes('multipart/form-data')) {
+      const contentLength = Number(req.headers.get('content-length') || '0');
+      if (Number.isFinite(contentLength) && contentLength > MAX_FILE_BYTES + 1024 * 1024) {
+        return NextResponse.json(
+          { success: false, error: 'El archivo supera el límite máximo permitido de 5 MB.' },
+          { status: 413 }
+        );
+      }
+
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       if (!file) {

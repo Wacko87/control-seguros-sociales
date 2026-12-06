@@ -45,7 +45,35 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, diagnostics });
   }
 
-  // Backup download
+  // Backup generation is restricted to POST to prevent cross-site GET CSRF
+  if (action === 'backup' || action === 'backup_encrypted') {
+    return NextResponse.json(
+      { success: false, error: 'Usa el método POST para generar copias de seguridad.' },
+      { status: 405, headers: { Allow: 'POST' } }
+    );
+  }
+
+  const limit = Math.min(200, Math.max(10, Number(req.nextUrl.searchParams.get('limit')) || 50));
+  const logs = getRecentAuditLogs(limit);
+  return NextResponse.json({ success: true, logs });
+}
+
+export async function POST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+
+  // Operaciones de mantenimiento, optimización y restauración restringidas exclusivamente a Oscar
+  const isOscar = user.username.toLowerCase() === 'oscar';
+  if (!isOscar) {
+    return NextResponse.json(
+      { success: false, error: 'Acceso restringido: únicamente Oscar tiene autorización para realizar operaciones de mantenimiento y restauración.' },
+      { status: 403 }
+    );
+  }
+
+  const action = req.nextUrl.searchParams.get('action');
+
+  // Backup generation & download (POST-only to prevent GET CSRF)
   const isEncrypted =
     req.nextUrl.searchParams.get('encrypted') === '1' || req.nextUrl.searchParams.get('encrypted') === 'true';
 
@@ -73,26 +101,6 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const limit = Math.min(200, Math.max(10, Number(req.nextUrl.searchParams.get('limit')) || 50));
-  const logs = getRecentAuditLogs(limit);
-  return NextResponse.json({ success: true, logs });
-}
-
-export async function POST(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-
-  // Operaciones de mantenimiento, optimización y restauración restringidas exclusivamente a Oscar
-  const isOscar = user.username.toLowerCase() === 'oscar';
-  if (!isOscar) {
-    return NextResponse.json(
-      { success: false, error: 'Acceso restringido: únicamente Oscar tiene autorización para realizar operaciones de mantenimiento y restauración.' },
-      { status: 403 }
-    );
-  }
-
-  const action = req.nextUrl.searchParams.get('action');
-
   // Database optimization (VACUUM + WAL truncate)
   if (action === 'optimize') {
     try {
@@ -106,6 +114,15 @@ export async function POST(req: NextRequest) {
   // Database restore from uploaded .sqlite file
   if (action === 'restore') {
     try {
+      const MAX_RESTORE_BYTES = 50 * 1024 * 1024;
+      const contentLength = Number(req.headers.get('content-length') || '0');
+      if (Number.isFinite(contentLength) && contentLength > MAX_RESTORE_BYTES + 2 * 1024 * 1024) {
+        return NextResponse.json(
+          { success: false, error: 'El archivo de respaldo supera el límite máximo permitido (50 MB).' },
+          { status: 413 }
+        );
+      }
+
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       if (!file) {
@@ -122,7 +139,6 @@ export async function POST(req: NextRequest) {
       }
 
       // Limit upload size to 50 MB to prevent memory exhaustion
-      const MAX_RESTORE_BYTES = 50 * 1024 * 1024;
       if (file.size > MAX_RESTORE_BYTES) {
         return NextResponse.json(
           { success: false, error: 'El archivo de respaldo supera el límite máximo permitido (50 MB).' },

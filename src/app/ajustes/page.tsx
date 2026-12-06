@@ -881,21 +881,47 @@ export default function AjustesPage() {
               </div>
             </div>
             <div className="flex items-center flex-wrap gap-2 shrink-0">
-              <a
-                href="/api/audit?action=backup"
-                className="px-3 py-2 rounded-xl text-xs font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-center transition-colors"
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await fetch('/api/audit?action=backup', { method: 'POST' });
+                  if (!res.ok) return;
+                  const blob = await res.blob();
+                  const cd = res.headers.get('content-disposition') || '';
+                  const match = cd.match(/filename="([^"]+)"/);
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = match?.[1] || 'seguros_backup.sqlite';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-center transition-colors cursor-pointer"
                 title="Snapshot nativo SQLite listo para inspección directa o restauración"
               >
                 Descargar .sqlite
-              </a>
-              <a
-                href="/api/audit?action=backup&encrypted=1"
-                className="px-3 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-center flex items-center gap-1.5 transition-colors"
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await fetch('/api/audit?action=backup&encrypted=1', { method: 'POST' });
+                  if (!res.ok) return;
+                  const blob = await res.blob();
+                  const cd = res.headers.get('content-disposition') || '';
+                  const match = cd.match(/filename="([^"]+)"/);
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = match?.[1] || 'seguros_backup.sqlite.enc';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-center flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Snapshot cifrado con AES-256-GCM y clave derivada de AUTH_SECRET (100k PBKDF2) para almacenamiento externo seguro"
               >
                 <Lock className="w-3.5 h-3.5 text-emerald-600" />
                 Descargar Cifrado (.enc)
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() => setRestoreModalOpen(true)}
