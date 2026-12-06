@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+*.sqlite*
+data
+.DS_Store
+.env

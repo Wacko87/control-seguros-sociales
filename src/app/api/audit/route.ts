@@ -1,0 +1,156 @@
+import { NextRequest, NextResponse } from 'next/server';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { getSessionUser } from '@/lib/auth';
+import {
+  createConsistentBackup,
+  createEncryptedBackup,
+  getRecentAuditLogs,
+  getEmpresaAuditLogs,
+  getDbDiagnostics,
+  optimizeDatabase,
+  restoreDatabaseFromFile,
+} from '@/lib/db';
+
+export async function GET(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+
+  const action = req.nextUrl.searchParams.get('action');
+
+  // Any authenticated user can view history for a specific empresa
+  if (action === 'empresa') {
+    const empresaId = Number(req.nextUrl.searchParams.get('empresaId'));
+    if (!empresaId || isNaN(empresaId)) {
+      return NextResponse.json({ success: false, error: 'ID de empresa inválido' }, { status: 400 });
+    }
+    const limit = Math.min(100, Math.max(5, Number(req.nextUrl.searchParams.get('limit')) || 30));
+    const logs = getEmpresaAuditLogs(empresaId, limit);
+    return NextResponse.json({ success: true, logs });
+  }
+
+  // Operaciones a nivel de sistema (auditoría general, diagnósticos, backup) restringidas exclusivamente a Oscar
+  const isOscar = user.username.toLowerCase() === 'oscar';
+  if (!isOscar) {
+    return NextResponse.json(
+      { success: false, error: 'Acceso restringido: únicamente Oscar tiene autorización para consultar auditoría, diagnósticos y copias de seguridad.' },
+      { status: 403 }
+    );
+  }
+
+  // Diagnostics check
+  if (action === 'diagnostics') {
+    const diagnostics = getDbDiagnostics();
+    return NextResponse.json({ success: true, diagnostics });
+  }
+
+  // Backup download
+  const isEncrypted =
+    req.nextUrl.searchParams.get('encrypted') === '1' || req.nextUrl.searchParams.get('encrypted') === 'true';
+
+  if (action === 'backup' || action === 'backup_encrypted') {
+    if (isEncrypted || action === 'backup_encrypted') {
+      const { encPath, filename } = await createEncryptedBackup();
+      const fileBuf = fs.readFileSync(encPath);
+      return new NextResponse(fileBuf, {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Backup-Encryption': 'AES-256-GCM',
+        },
+      });
+    }
+
+    const backupPath = await createConsistentBackup();
+    const fileBuf = fs.readFileSync(backupPath);
+    const filename = backupPath.split('/').pop() || 'seguros_backup.sqlite';
+    return new NextResponse(fileBuf, {
+      headers: {
+        'Content-Type': 'application/x-sqlite3',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      },
+    });
+  }
+
+  const limit = Math.min(200, Math.max(10, Number(req.nextUrl.searchParams.get('limit')) || 50));
+  const logs = getRecentAuditLogs(limit);
+  return NextResponse.json({ success: true, logs });
+}
+
+export async function POST(req: NextRequest) {
+  const user = await getSessionUser(req);
+  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+
+  // Operaciones de mantenimiento, optimización y restauración restringidas exclusivamente a Oscar
+  const isOscar = user.username.toLowerCase() === 'oscar';
+  if (!isOscar) {
+    return NextResponse.json(
+      { success: false, error: 'Acceso restringido: únicamente Oscar tiene autorización para realizar operaciones de mantenimiento y restauración.' },
+      { status: 403 }
+    );
+  }
+
+  const action = req.nextUrl.searchParams.get('action');
+
+  // Database optimization (VACUUM + WAL truncate)
+  if (action === 'optimize') {
+    try {
+      const result = optimizeDatabase(user.id, user.display_name);
+      return NextResponse.json({ success: true, message: result.message });
+    } catch (err: any) {
+      return NextResponse.json({ success: false, error: err?.message || 'Error al optimizar BD' }, { status: 500 });
+    }
+  }
+
+  // Database restore from uploaded .sqlite file
+  if (action === 'restore') {
+    try {
+      const formData = await req.formData();
+      const file = formData.get('file') as File | null;
+      if (!file) {
+        return NextResponse.json({ success: false, error: 'No se ha adjuntado ningún archivo.' }, { status: 400 });
+      }
+
+      // Check file extension
+      const fileName = file.name || '';
+      if (!fileName.toLowerCase().endsWith('.sqlite') && !fileName.toLowerCase().endsWith('.db')) {
+        return NextResponse.json(
+          { success: false, error: 'El archivo debe ser una base de datos SQLite (.sqlite o .db)' },
+          { status: 400 }
+        );
+      }
+
+      // Limit upload size to 50 MB to prevent memory exhaustion
+      const MAX_RESTORE_BYTES = 50 * 1024 * 1024;
+      if (file.size > MAX_RESTORE_BYTES) {
+        return NextResponse.json(
+          { success: false, error: 'El archivo de respaldo supera el límite máximo permitido (50 MB).' },
+          { status: 413 }
+        );
+      }
+
+      // Save buffer to temporary location
+      const bytes = await file.arrayBuffer();
+      const tempPath = path.join(os.tmpdir(), `restore_${Date.now()}_${Math.random().toString(36).slice(2)}.sqlite`);
+      fs.writeFileSync(tempPath, Buffer.from(bytes));
+
+      try {
+        const result = await restoreDatabaseFromFile(tempPath, user.id, user.display_name);
+        return NextResponse.json({ success: true, message: result.message });
+      } finally {
+        try {
+          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+        } catch {}
+      }
+    } catch (err: any) {
+      console.error('Error al restaurar base de datos:', err);
+      return NextResponse.json(
+        { success: false, error: err?.message || 'Error durante la restauración de la base de datos.' },
+        { status: 500 }
+      );
+    }
+  }
+
+  return NextResponse.json({ success: false, error: 'Acción no válida' }, { status: 400 });
+}

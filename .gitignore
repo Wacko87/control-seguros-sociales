@@ -1,0 +1,11 @@
+node_modules/
+.next/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.DS_Store
+tsconfig.tsbuildinfo
+sync-to-unraid.sh
+my-control-seguros-sociales.xml

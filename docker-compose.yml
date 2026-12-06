@@ -1,0 +1,14 @@
+services:
+  control-seguros-sociales:
+    build: .
+    container_name: control-seguros-sociales
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "3080:3000"
+    environment:
+      - NODE_ENV=production
+      - DB_PATH=/app/data/seguros.sqlite
+      - AUTH_SECRET=${AUTH_SECRET:?Debes configurar AUTH_SECRET en .env o entorno}
+    volumes:
+      - ./data:/app/data
