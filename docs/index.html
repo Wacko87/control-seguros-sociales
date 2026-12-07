@@ -33,6 +33,7 @@
       </a>
       <nav class="hidden sm:flex items-center gap-6 text-sm text-slate-400">
         <a href="#funciones" class="hover:text-white transition-colors">Funciones</a>
+        <a href="#roles" class="hover:text-white transition-colors">Roles</a>
         <a href="#seguridad" class="hover:text-white transition-colors">Seguridad</a>
         <a href="#despliegue" class="hover:text-white transition-colors">Despliegue</a>
       </nav>
@@ -48,7 +49,7 @@
     <div class="max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-28 grid lg:grid-cols-12 gap-12 items-center">
       <div class="lg:col-span-7 space-y-6">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-300 text-xs font-semibold tracking-wide">
-          Next.js 16 · SQLite WAL · Multi-usuario · Docker
+          Next.js 16 · SQLite WAL · Multi-usuario · AppSec Hardened
         </div>
         <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
           Control mensual de Seguros Sociales en tiempo real, sin hojas dispersas.
@@ -60,8 +61,8 @@
           <a href="#despliegue" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold transition-colors">
             Arrancar con Docker
           </a>
-          <a href="#funciones" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-semibold transition-colors">
-            Explorar arquitectura
+          <a href="#seguridad" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-semibold transition-colors">
+            Arquitectura de seguridad
           </a>
         </div>
       </div>
@@ -131,7 +132,7 @@
       </div>
       <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
         <h3 class="font-semibold text-white mb-2">Importación y Exportación Excel</h3>
-        <p class="text-sm text-slate-400 leading-relaxed">Alta masiva de empresas desde <code class="font-mono text-xs">.xlsx/.csv</code> y generación de informes mensuales con protección anti-inyección de fórmulas.</p>
+        <p class="text-sm text-slate-400 leading-relaxed">Alta masiva de empresas desde <code class="font-mono text-xs">.xlsx/.csv</code> con validación de <em>magic bytes</em> y exportación anti-inyección de fórmulas.</p>
       </div>
       <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
         <h3 class="font-semibold text-white mb-2">Cierre de Periodos y Auditoría</h3>
@@ -140,6 +141,31 @@
       <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
         <h3 class="font-semibold text-white mb-2">Plantillas WhatsApp</h3>
         <p class="text-sm text-slate-400 leading-relaxed">Avisos rápidos individuales o por difusión para solicitar jornadas reales o documentación pendiente.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Roles Matrix -->
+  <section id="roles" class="max-w-6xl mx-auto px-4 sm:px-6 pb-20">
+    <div class="mb-8">
+      <h2 class="text-2xl font-bold text-white">Control de acceso por roles (RBAC)</h2>
+      <p class="text-sm text-slate-400 mt-1">Permisos verificados en servidor para cada perfil de la asesoría.</p>
+    </div>
+    <div class="grid md:grid-cols-3 gap-5">
+      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
+        <span class="px-2.5 py-1 rounded-md bg-sky-500/15 text-sky-300 text-xs font-mono font-semibold">admin</span>
+        <h3 class="font-semibold text-white mt-3 mb-2">Administración</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Gestión completa de usuarios, convenios, importación Excel, cierre/reapertura de periodos y todas las empresas.</p>
+      </div>
+      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
+        <span class="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 text-xs font-mono font-semibold">trabajadora</span>
+        <h3 class="font-semibold text-white mt-3 mb-2">Gestión de Cartera</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Marcado de controles, notas mensuales y edición limitada estrictamente a las empresas asignadas a su cartera.</p>
+      </div>
+      <div class="p-6 rounded-2xl bg-slate-900/60 border border-slate-800">
+        <span class="px-2.5 py-1 rounded-md bg-slate-800 text-slate-300 text-xs font-mono font-semibold">lector</span>
+        <h3 class="font-semibold text-white mt-3 mb-2">Supervisión</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Acceso de solo lectura al dashboard global, KPIs de avance y exportación de informes sin capacidad de mutación.</p>
       </div>
     </div>
   </section>
@@ -154,10 +180,10 @@
         </p>
       </div>
       <ul class="space-y-3 text-sm text-slate-300">
-        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Cookies <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">HttpOnly</code> firmadas con HMAC-SHA256 y revocación por <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">token_version</code>.</span></li>
-        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Hashing PBKDF2-SHA512 (210.000 iteraciones) y control de acceso por roles (<code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">admin</code>, <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">trabajadora</code>, <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">lector</code>).</span></li>
-        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Copias de seguridad cifradas con AES-256-GCM y validación de integridad <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">PRAGMA quick_check</code> al restaurar.</span></li>
-        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Cabeceras CSP, HSTS, <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">X-Frame-Options</code> y rate limiting en login.</span></li>
+        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Cookies <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">HttpOnly</code> + <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">Secure</code> firmadas con HMAC-SHA256 y revocación por <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">token_version</code>.</span></li>
+        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Hashing PBKDF2-SHA512 (210.000 iteraciones) y rate limiting persistente en SQLite (<code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">rate_limits</code>).</span></li>
+        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>Backups cifrados AES-256-GCM solo vía <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">POST</code> y validación de <em>magic bytes</em> + <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">PRAGMA quick_check</code>.</span></li>
+        <li class="flex items-start gap-2.5"><span class="text-sky-400 font-bold shrink-0">✓</span><span>CSP dinámica por petición con <em>nonce</em> (<code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">'strict-dynamic'</code>), HSTS y <code class="font-mono text-xs bg-slate-800 px-1.5 py-0.5 rounded">X-Frame-Options</code>.</span></li>
       </ul>
     </div>
   </section>
@@ -169,34 +195,75 @@
         <h2 class="text-2xl font-bold text-white">Despliegue rápido con Docker</h2>
         <p class="text-sm text-slate-400 mt-1">Persiste la base de datos SQLite y los respaldos cifrados en un volumen local.</p>
       </div>
-      <button id="copy-btn" onclick="copyDocker()"
-              class="self-start px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer">
-        Copiar comando
-      </button>
+      <div class="flex items-center gap-2">
+        <button id="tab-docker" onclick="switchTab('docker')"
+                class="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer">
+          Docker
+        </button>
+        <button id="tab-local" onclick="switchTab('local')"
+                class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-semibold cursor-pointer">
+          Local (Node)
+        </button>
+        <button id="copy-btn" onclick="copyCmd()"
+                class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer">
+          Copiar
+        </button>
+      </div>
     </div>
-    <pre id="docker-cmd" class="p-5 rounded-2xl bg-slate-900 border border-slate-800 overflow-x-auto text-xs sm:text-sm font-mono text-sky-300 leading-relaxed">docker build -t control-seguros-sociales:latest .
+    <pre id="deploy-cmd" class="p-5 rounded-2xl bg-slate-900 border border-slate-800 overflow-x-auto text-xs sm:text-sm font-mono text-sky-300 leading-relaxed">docker build -t control-seguros-sociales:latest .
 docker run -d \
   --name control-seguros-sociales \
   -p 3000:3000 \
   -e NODE_ENV=production \
   -e AUTH_SECRET="$(openssl rand -hex 32)" \
   -e DB_PATH=/app/data/seguros.sqlite \
+  -e FORCE_HTTPS_COOKIE=1 \
   -v $(pwd)/data:/app/data \
   --restart unless-stopped \
   control-seguros-sociales:latest</pre>
   </section>
 
   <footer class="border-t border-slate-800/80 py-8 text-center text-xs text-slate-500">
-    Control Seguros Sociales · Next.js 16 + SQLite WAL · Documentación estática para GitHub Pages
+    Control Seguros Sociales · Next.js 16 + SQLite WAL · Documentación estática en GitHub Pages
   </footer>
 
   <script>
-    function copyDocker() {
-      const text = document.getElementById('docker-cmd').innerText;
+    const cmds = {
+      docker: `docker build -t control-seguros-sociales:latest .
+docker run -d \\
+  --name control-seguros-sociales \\
+  -p 3000:3000 \\
+  -e NODE_ENV=production \\
+  -e AUTH_SECRET="$(openssl rand -hex 32)" \\
+  -e DB_PATH=/app/data/seguros.sqlite \\
+  -e FORCE_HTTPS_COOKIE=1 \\
+  -v $(pwd)/data:/app/data \\
+  --restart unless-stopped \\
+  control-seguros-sociales:latest`,
+      local: `git clone https://github.com/Wacko87/control-seguros-sociales.git
+cd control-seguros-sociales
+npm install
+cp .env.example .env
+npm run dev`
+    };
+    function switchTab(mode) {
+      document.getElementById('deploy-cmd').textContent = cmds[mode];
+      const d = document.getElementById('tab-docker');
+      const l = document.getElementById('tab-local');
+      if (mode === 'docker') {
+        d.className = 'px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer';
+        l.className = 'px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-semibold cursor-pointer';
+      } else {
+        l.className = 'px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer';
+        d.className = 'px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-semibold cursor-pointer';
+      }
+    }
+    function copyCmd() {
+      const text = document.getElementById('deploy-cmd').innerText;
       navigator.clipboard.writeText(text).then(() => {
         const btn = document.getElementById('copy-btn');
         btn.textContent = '¡Copiado!';
-        setTimeout(() => { btn.textContent = 'Copiar comando'; }, 2000);
+        setTimeout(() => { btn.textContent = 'Copiar'; }, 2000);
       });
     }
   </script>
