@@ -107,7 +107,8 @@ export async function POST(req: NextRequest) {
       const result = optimizeDatabase(user.id, user.display_name);
       return NextResponse.json({ success: true, message: result.message });
     } catch (err: any) {
-      return NextResponse.json({ success: false, error: err?.message || 'Error al optimizar BD' }, { status: 500 });
+      console.error('Error al optimizar BD:', err);
+      return NextResponse.json({ success: false, error: 'Error al optimizar la base de datos.' }, { status: 500 });
     }
   }
 
@@ -146,10 +147,20 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Save buffer to temporary location
+      // Verify SQLite magic bytes ("SQLite format 3\0") before writing to temp disk
       const bytes = await file.arrayBuffer();
+      const buf = Buffer.from(bytes);
+      const sqliteMagic = Buffer.from('SQLite format 3\0', 'ascii');
+      if (buf.length < 100 || !buf.subarray(0, 16).equals(sqliteMagic)) {
+        return NextResponse.json(
+          { success: false, error: 'El archivo no tiene una cabecera SQLite válida.' },
+          { status: 400 }
+        );
+      }
+
+      // Save buffer to temporary location
       const tempPath = path.join(os.tmpdir(), `restore_${Date.now()}_${Math.random().toString(36).slice(2)}.sqlite`);
-      fs.writeFileSync(tempPath, Buffer.from(bytes));
+      fs.writeFileSync(tempPath, buf);
 
       try {
         const result = await restoreDatabaseFromFile(tempPath, user.id, user.display_name);
@@ -162,7 +173,7 @@ export async function POST(req: NextRequest) {
     } catch (err: any) {
       console.error('Error al restaurar base de datos:', err);
       return NextResponse.json(
-        { success: false, error: err?.message || 'Error durante la restauración de la base de datos.' },
+        { success: false, error: 'Error durante la restauración de la base de datos.' },
         { status: 500 }
       );
     }

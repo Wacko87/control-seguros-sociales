@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/auth';
 import {
   cerrarPeriodoMensual,
   getDashboardMensual,
+  getEmpresaById,
   getPeriodChecksum,
   reabrirPeriodoMensual,
   saveNotaMensual,
@@ -125,6 +126,28 @@ export async function POST(req: NextRequest) {
     }
 
     const body = parsed.data;
+    if (user.role !== 'admin') {
+      if (body.mode === 'batch') {
+        for (const eid of body.empresa_ids) {
+          const emp = getEmpresaById(eid);
+          if (!emp || emp.trabajadora_id !== user.id) {
+            return NextResponse.json(
+              { success: false, error: 'Solo puedes modificar controles de empresas asignadas a tu cartera.' },
+              { status: 403 }
+            );
+          }
+        }
+      } else {
+        const emp = getEmpresaById(body.empresa_id);
+        if (!emp || emp.trabajadora_id !== user.id) {
+          return NextResponse.json(
+            { success: false, error: 'Solo puedes modificar controles de empresas asignadas a tu cartera.' },
+            { status: 403 }
+          );
+        }
+      }
+    }
+
     if (body.mode === 'all') {
       const result = toggleEmpresaCompletaMensual({
         empresa_id: body.empresa_id,
@@ -201,6 +224,16 @@ export async function PUT(req: NextRequest) {
         { success: false, error: parsed.error.issues[0]?.message || 'Datos inválidos.' },
         { status: 400 }
       );
+    }
+
+    if (user.role !== 'admin') {
+      const emp = getEmpresaById(parsed.data.empresa_id);
+      if (!emp || emp.trabajadora_id !== user.id) {
+        return NextResponse.json(
+          { success: false, error: 'Solo puedes modificar notas de empresas asignadas a tu cartera.' },
+          { status: 403 }
+        );
+      }
     }
 
     const saved = saveNotaMensual({

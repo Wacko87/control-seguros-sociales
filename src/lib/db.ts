@@ -351,12 +351,6 @@ function initTablesAndMigrations(db: Database.Database) {
           SET display_name = ?, role = ?, color = ?, active = 1
           WHERE id = ?
         `).run(u.newDisplayName, u.role, u.color, existingNew.id);
-      } else {
-        const { hash, salt } = hashPassword(u.role === 'admin' ? 'admin' : '1234');
-        db.prepare(`
-          INSERT INTO users (username, display_name, role, color, active, password_hash, password_salt, token_version)
-          VALUES (?, ?, ?, ?, 1, ?, ?, 1)
-        `).run(u.newUsername, u.newDisplayName, u.role, u.color, hash, salt);
       }
     }
 
@@ -507,6 +501,18 @@ function initTablesAndMigrations(db: Database.Database) {
       CREATE INDEX IF NOT EXISTS idx_empresas_nombre_nocase ON empresas(nombre COLLATE NOCASE);
     `);
     db.pragma('user_version = 13');
+  }
+
+  if (userVersion < 14) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key TEXT PRIMARY KEY,
+        count INTEGER NOT NULL DEFAULT 0,
+        first_attempt_at INTEGER NOT NULL,
+        blocked_until INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    db.pragma('user_version = 14');
   }
 }
 

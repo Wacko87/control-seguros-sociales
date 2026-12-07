@@ -1,7 +1,9 @@
+import { getDb } from './db';
+
 interface AttemptRecord {
   count: number;
-  firstAttemptAt: number;
-  blockedUntil: number;
+  first_attempt_at: number;
+  blocked_until: number;
 }
 
 const USER_MAX_ATTEMPTS = 5;
@@ -12,45 +14,87 @@ const IP_MAX_ATTEMPTS = 15;
 const IP_WINDOW_MS = 5 * 60 * 1000;
 const IP_BLOCK_MS = 5 * 60 * 1000;
 
-const CLEANUP_THRESHOLD = 200;
+const GLOBAL_USER_MAX_ATTEMPTS = 10;
+const GLOBAL_USER_WINDOW_MS = 10 * 60 * 1000;
+const GLOBAL_USER_BLOCK_MS = 3 * 60 * 1000;
 
-const userAttempts = new Map<string, AttemptRecord>();
-const ipAttempts = new Map<string, AttemptRecord>();
-
-function cleanupExpiredMap(map: Map<string, AttemptRecord>, windowMs: number, now: number) {
-  if (map.size < CLEANUP_THRESHOLD) return;
-  for (const [key, rec] of map.entries()) {
-    if (now - rec.firstAttemptAt > windowMs && now > rec.blockedUntil) {
-      map.delete(key);
-    }
-  }
+function ensureRateLimitTable() {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      first_attempt_at INTEGER NOT NULL,
+      blocked_until INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+  return db;
 }
 
-export function checkLoginRateLimit(userKey: string, ip: string): {
+function getRecord(db: ReturnType<typeof getDb>, key: string): AttemptRecord | undefined {
+  return db
+    .prepare('SELECT count, first_attempt_at, blocked_until FROM rate_limits WHERE key = ?')
+    .get(key) as AttemptRecord | undefined;
+}
+
+function upsertRecord(db: ReturnType<typeof getDb>, key: string, rec: AttemptRecord): void {
+  db.prepare(
+    `INSERT INTO rate_limits (key, count, first_attempt_at, blocked_until)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       count = excluded.count,
+       first_attempt_at = excluded.first_attempt_at,
+       blocked_until = excluded.blocked_until`
+  ).run(key, rec.count, rec.first_attempt_at, rec.blocked_until);
+}
+
+function cleanupExpired(db: ReturnType<typeof getDb>, now: number): void {
+  const oldestWindow = Math.max(USER_WINDOW_MS, IP_WINDOW_MS, GLOBAL_USER_WINDOW_MS);
+  db.prepare('DELETE FROM rate_limits WHERE ? - first_attempt_at > ? AND ? > blocked_until').run(
+    now,
+    oldestWindow,
+    now
+  );
+}
+
+export function checkLoginRateLimit(
+  userKey: string,
+  ip: string,
+  usernameOnly?: string
+): {
   allowed: boolean;
   retryAfterSeconds?: number;
   reason?: 'user' | 'ip';
 } {
+  const db = ensureRateLimitTable();
   const now = Date.now();
-  cleanupExpiredMap(userAttempts, USER_WINDOW_MS, now);
-  cleanupExpiredMap(ipAttempts, IP_WINDOW_MS, now);
+  cleanupExpired(db, now);
 
-  // 1. IP global tier check (protects against multi-username brute force)
-  const ipRec = ipAttempts.get(ip);
-  if (ipRec && ipRec.blockedUntil > now) {
+  const ipRec = getRecord(db, `ip:${ip}`);
+  if (ipRec && ipRec.blocked_until > now) {
     return {
       allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((ipRec.blockedUntil - now) / 1000)),
+      retryAfterSeconds: Math.max(1, Math.ceil((ipRec.blocked_until - now) / 1000)),
       reason: 'ip',
     };
   }
 
-  // 2. Specific user tier check
-  const userRec = userAttempts.get(userKey);
-  if (userRec && userRec.blockedUntil > now) {
+  if (usernameOnly) {
+    const globalUserRec = getRecord(db, `guser:${usernameOnly.toLowerCase()}`);
+    if (globalUserRec && globalUserRec.blocked_until > now) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((globalUserRec.blocked_until - now) / 1000)),
+        reason: 'user',
+      };
+    }
+  }
+
+  const userRec = getRecord(db, `user:${userKey}`);
+  if (userRec && userRec.blocked_until > now) {
     return {
       allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((userRec.blockedUntil - now) / 1000)),
+      retryAfterSeconds: Math.max(1, Math.ceil((userRec.blocked_until - now) / 1000)),
       reason: 'user',
     };
   }
@@ -58,35 +102,58 @@ export function checkLoginRateLimit(userKey: string, ip: string): {
   return { allowed: true };
 }
 
-export function recordFailedLogin(userKey: string, ip: string): {
+function incrementTier(
+  db: ReturnType<typeof getDb>,
+  key: string,
+  windowMs: number,
+  maxAttempts: number,
+  blockMs: number,
+  now: number
+): AttemptRecord {
+  let rec = getRecord(db, key);
+  if (!rec || now - rec.first_attempt_at > windowMs) {
+    rec = { count: 0, first_attempt_at: now, blocked_until: 0 };
+  }
+  rec.count += 1;
+  if (rec.count >= maxAttempts) {
+    rec.blocked_until = now + blockMs;
+  }
+  upsertRecord(db, key, rec);
+  return rec;
+}
+
+export function recordFailedLogin(
+  userKey: string,
+  ip: string,
+  usernameOnly?: string
+): {
   isBlocked: boolean;
   remainingAttempts: number;
   retryAfterSeconds?: number;
   reason?: 'user' | 'ip';
 } {
+  const db = ensureRateLimitTable();
   const now = Date.now();
 
-  // Tier 1: IP tracking
-  let ipRec = ipAttempts.get(ip);
-  if (!ipRec || now - ipRec.firstAttemptAt > IP_WINDOW_MS) {
-    ipRec = { count: 0, firstAttemptAt: now, blockedUntil: 0 };
-  }
-  ipRec.count += 1;
-  if (ipRec.count >= IP_MAX_ATTEMPTS) {
-    ipRec.blockedUntil = now + IP_BLOCK_MS;
-  }
-  ipAttempts.set(ip, ipRec);
-
-  // Tier 2: User key tracking
-  let userRec = userAttempts.get(userKey);
-  if (!userRec || now - userRec.firstAttemptAt > USER_WINDOW_MS) {
-    userRec = { count: 0, firstAttemptAt: now, blockedUntil: 0 };
-  }
-  userRec.count += 1;
-  if (userRec.count >= USER_MAX_ATTEMPTS) {
-    userRec.blockedUntil = now + USER_BLOCK_MS;
-  }
-  userAttempts.set(userKey, userRec);
+  const ipRec = incrementTier(db, `ip:${ip}`, IP_WINDOW_MS, IP_MAX_ATTEMPTS, IP_BLOCK_MS, now);
+  const userRec = incrementTier(
+    db,
+    `user:${userKey}`,
+    USER_WINDOW_MS,
+    USER_MAX_ATTEMPTS,
+    USER_BLOCK_MS,
+    now
+  );
+  const globalUserRec = usernameOnly
+    ? incrementTier(
+        db,
+        `guser:${usernameOnly.toLowerCase()}`,
+        GLOBAL_USER_WINDOW_MS,
+        GLOBAL_USER_MAX_ATTEMPTS,
+        GLOBAL_USER_BLOCK_MS,
+        now
+      )
+    : null;
 
   if (ipRec.count >= IP_MAX_ATTEMPTS) {
     return {
@@ -94,6 +161,15 @@ export function recordFailedLogin(userKey: string, ip: string): {
       remainingAttempts: 0,
       retryAfterSeconds: Math.ceil(IP_BLOCK_MS / 1000),
       reason: 'ip',
+    };
+  }
+
+  if (globalUserRec && globalUserRec.count >= GLOBAL_USER_MAX_ATTEMPTS) {
+    return {
+      isBlocked: true,
+      remainingAttempts: 0,
+      retryAfterSeconds: Math.ceil(GLOBAL_USER_BLOCK_MS / 1000),
+      reason: 'user',
     };
   }
 
@@ -108,14 +184,14 @@ export function recordFailedLogin(userKey: string, ip: string): {
 
   return {
     isBlocked: false,
-    remainingAttempts: Math.min(
-      USER_MAX_ATTEMPTS - userRec.count,
-      IP_MAX_ATTEMPTS - ipRec.count
-    ),
+    remainingAttempts: Math.min(USER_MAX_ATTEMPTS - userRec.count, IP_MAX_ATTEMPTS - ipRec.count),
   };
 }
 
-export function resetLoginRateLimit(userKey: string): void {
-  userAttempts.delete(userKey);
-  // IP record intentionally retained to prevent spray bypass via single valid account
+export function resetLoginRateLimit(userKey: string, usernameOnly?: string): void {
+  const db = ensureRateLimitTable();
+  db.prepare('DELETE FROM rate_limits WHERE key = ?').run(`user:${userKey}`);
+  if (usernameOnly) {
+    db.prepare('DELETE FROM rate_limits WHERE key = ?').run(`guser:${usernameOnly.toLowerCase()}`);
+  }
 }

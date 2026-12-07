@@ -161,6 +161,21 @@ export async function POST(req: NextRequest) {
       createMissingConvenios = formData.get('createConvenios') !== 'false';
 
       const arrayBuffer = await file.arrayBuffer();
+      const buf = Buffer.from(arrayBuffer);
+      if (ext === 'xlsx') {
+        const isZip = buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05);
+        if (!isZip) {
+          return NextResponse.json({ success: false, error: 'El archivo .xlsx no es un paquete ZIP válido.' }, { status: 400 });
+        }
+      } else if (ext === 'xls') {
+        const isOle2 = buf.length >= 4 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0;
+        if (!isOle2) {
+          return NextResponse.json({ success: false, error: 'El archivo .xls no tiene una cabecera OLE2 válida.' }, { status: 400 });
+        }
+      } else if (ext === 'csv' && buf.includes(0)) {
+        return NextResponse.json({ success: false, error: 'El archivo .csv contiene bytes binarios no válidos.' }, { status: 400 });
+      }
+
       const wb = XLSX.read(arrayBuffer, { type: 'array', sheetRows: MAX_IMPORT_ROWS + 2 });
       const firstSheet = wb.SheetNames[0];
       if (!firstSheet) {

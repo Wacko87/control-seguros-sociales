@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err?.message || 'Error al guardar' }, { status: 500 });
+    console.error('Error en POST /api/whatsapp:', err);
+    return NextResponse.json({ success: false, error: 'Error al guardar la configuración.' }, { status: 500 });
   }
 }

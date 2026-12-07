@@ -17,18 +17,38 @@ function getClientIp(req: NextRequest): string {
     if (cfIp && cfIp.trim()) return cfIp.trim();
   }
 
-  // 2. Trust X-Real-IP set directly by Nginx Proxy Manager / reverse proxy
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp && realIp.trim()) return realIp.trim();
+  // 2. Trust proxy headers only when not explicitly disabled (TRUST_PROXY !== '0')
+  if (process.env.TRUST_PROXY !== '0') {
+    const realIp = req.headers.get('x-real-ip');
+    if (realIp && realIp.trim()) return realIp.trim();
 
-  // 3. Fallback to X-Forwarded-For (take leftmost client IP)
-  const fwd = req.headers.get('x-forwarded-for');
-  if (fwd) {
-    const parts = fwd.split(',').map((p) => p.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[0];
+    const fwd = req.headers.get('x-forwarded-for');
+    if (fwd) {
+      const parts = fwd.split(',').map((p) => p.trim()).filter(Boolean);
+      if (parts.length > 0) return parts[0];
+    }
   }
 
   return 'local-client';
+}
+
+async function verifyTurnstileIfConfigured(token: unknown, ip: string): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) return true;
+  if (typeof token !== 'string' || !token.trim()) return false;
+
+  try {
+    const form = new URLSearchParams({ secret, response: token.trim() });
+    if (ip && ip !== 'local-client') form.set('remoteip', ip);
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: form,
+    });
+    const data = (await res.json()) as { success?: boolean };
+    return Boolean(data?.success);
+  } catch {
+    return false;
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -44,8 +64,16 @@ export async function POST(req: NextRequest) {
 
     const { username, password } = parsed.data;
     const clientIp = getClientIp(req);
+    const turnstileOk = await verifyTurnstileIfConfigured((body as any)?.turnstileToken, clientIp);
+    if (!turnstileOk) {
+      return NextResponse.json(
+        { success: false, error: 'Verificación anti-bot fallida. Recarga e inténtalo de nuevo.' },
+        { status: 403 }
+      );
+    }
+
     const rateKey = `${clientIp}:${username.toLowerCase()}`;
-    const rateCheck = checkLoginRateLimit(rateKey, clientIp);
+    const rateCheck = checkLoginRateLimit(rateKey, clientIp, username);
 
     if (!rateCheck.allowed) {
       logAudit({
@@ -69,7 +97,7 @@ export async function POST(req: NextRequest) {
     );
 
     if (!valid || !user) {
-      const failInfo = recordFailedLogin(rateKey, clientIp);
+      const failInfo = recordFailedLogin(rateKey, clientIp, username);
       const extra = failInfo.isBlocked
         ? ` Acceso bloqueado temporalmente (${failInfo.retryAfterSeconds}s).`
         : '';
@@ -89,7 +117,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    resetLoginRateLimit(rateKey);
+    resetLoginRateLimit(rateKey, username);
     upgradeUserPasswordHashIfNeeded(user.id, password, user.password_hash);
 
     logAudit({
@@ -101,7 +129,9 @@ export async function POST(req: NextRequest) {
 
     const token = await createSessionToken(user.username, 24 * 60 * 60, user.token_version);
     const isHttps =
-      req.headers.get('x-forwarded-proto') === 'https' || req.nextUrl.protocol === 'https:';
+      process.env.FORCE_HTTPS_COOKIE === '1' ||
+      req.headers.get('x-forwarded-proto') === 'https' ||
+      req.nextUrl.protocol === 'https:';
 
     const response = NextResponse.json({
       success: true,

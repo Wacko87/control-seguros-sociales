@@ -67,7 +67,9 @@ export async function PATCH(req: NextRequest) {
         result.user.token_version
       );
       const isHttps =
-        req.headers.get('x-forwarded-proto') === 'https' || req.nextUrl.protocol === 'https:';
+        process.env.FORCE_HTTPS_COOKIE === '1' ||
+        req.headers.get('x-forwarded-proto') === 'https' ||
+        req.nextUrl.protocol === 'https:';
 
       response.cookies.set({
         name: AUTH_COOKIE_NAME,

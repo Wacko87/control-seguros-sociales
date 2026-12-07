@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
+import Script from 'next/script';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Lock,
@@ -11,6 +12,8 @@ import {
   AlertCircle,
   KeyRound,
 } from 'lucide-react';
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '';
 
 function sanitizeRedirect(raw: string | null): string {
   if (!raw) return '/';
@@ -30,9 +33,37 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<string | null>(null);
+
+  const renderTurnstile = () => {
+    const win = window as unknown as {
+      turnstile?: {
+        render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+        reset: (id: string) => void;
+      };
+    };
+    if (!TURNSTILE_SITE_KEY || !turnstileRef.current || !win.turnstile || widgetIdRef.current) return;
+    widgetIdRef.current = win.turnstile.render(turnstileRef.current, {
+      sitekey: TURNSTILE_SITE_KEY,
+      theme: 'light',
+      callback: (token: string) => setTurnstileToken(token),
+      'expired-callback': () => setTurnstileToken(''),
+      'error-callback': () => setTurnstileToken(''),
+    });
+  };
+
+  useEffect(() => {
+    renderTurnstile();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError('Completa la verificación de seguridad antes de entrar.');
+      return;
+    }
     setError(null);
     setLoading(true);
 
@@ -40,7 +71,11 @@ function LoginForm() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({
+          username,
+          password,
+          ...(TURNSTILE_SITE_KEY ? { turnstileToken } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -50,6 +85,11 @@ function LoginForm() {
         router.refresh();
       } else {
         setError(data.error || 'Usuario o contraseña incorrectos.');
+        const win = window as unknown as { turnstile?: { reset: (id: string) => void } };
+        if (widgetIdRef.current && win.turnstile) {
+          win.turnstile.reset(widgetIdRef.current);
+          setTurnstileToken('');
+        }
       }
     } catch {
       setError('Error de conexión con el servidor. Inténtalo de nuevo.');
@@ -151,6 +191,17 @@ function LoginForm() {
                 </button>
               </div>
             </div>
+
+            {TURNSTILE_SITE_KEY && (
+              <div className="pt-1 flex justify-center">
+                <Script
+                  src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+                  strategy="afterInteractive"
+                  onLoad={renderTurnstile}
+                />
+                <div ref={turnstileRef} />
+              </div>
+            )}
 
             <button
               type="submit"
