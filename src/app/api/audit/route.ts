@@ -6,6 +6,7 @@ import { getSessionUser } from '@/lib/auth';
 import {
   createConsistentBackup,
   createEncryptedBackup,
+  getEmpresaById,
   getRecentAuditLogs,
   getEmpresaAuditLogs,
   getDbDiagnostics,
@@ -19,11 +20,20 @@ export async function GET(req: NextRequest) {
 
   const action = req.nextUrl.searchParams.get('action');
 
-  // Any authenticated user can view history for a specific empresa
+  // Authenticated users can view history for a specific empresa; trabajadoras only for their own portfolio
   if (action === 'empresa') {
     const empresaId = Number(req.nextUrl.searchParams.get('empresaId'));
     if (!empresaId || isNaN(empresaId)) {
       return NextResponse.json({ success: false, error: 'ID de empresa inválido' }, { status: 400 });
+    }
+    if (user.role === 'trabajadora') {
+      const emp = getEmpresaById(empresaId);
+      if (!emp || emp.trabajadora_id !== user.id) {
+        return NextResponse.json(
+          { success: false, error: 'Solo puedes consultar el historial de empresas de tu cartera.' },
+          { status: 403 }
+        );
+      }
     }
     const limit = Math.min(100, Math.max(5, Number(req.nextUrl.searchParams.get('limit')) || 30));
     const logs = getEmpresaAuditLogs(empresaId, limit);

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, Suspense } from 'react';
+import Link from 'next/link';
 import Script from 'next/script';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -109,7 +110,7 @@ function LoginForm() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-white shadow-2xl shadow-black/40 mb-4 p-1.5 ring-4 ring-white/20">
             <img
-              src="/logo.png"
+              src="/logo.webp"
               alt="Asesoría Callejón"
               className="w-full h-full object-contain"
             />
@@ -216,6 +217,12 @@ function LoginForm() {
               {loading ? 'Accediendo...' : 'Entrar al Panel'}
             </button>
           </form>
+          <p className="mt-5 pt-4 border-t border-slate-100 text-center text-[11px] text-slate-400">
+            Uso interno · Solo cookie técnica de sesión ·{' '}
+            <Link href="/privacidad" className="text-sky-600 hover:underline font-semibold">
+              Privacidad y Cookies
+            </Link>
+          </p>
         </div>
       </div>
     </div>

@@ -17,8 +17,8 @@ function getClientIp(req: NextRequest): string {
     if (cfIp && cfIp.trim()) return cfIp.trim();
   }
 
-  // 2. Trust proxy headers only when not explicitly disabled (TRUST_PROXY !== '0')
-  if (process.env.TRUST_PROXY !== '0') {
+  // 2. Trust proxy headers only when explicitly running behind a trusted reverse proxy (TRUST_PROXY=1)
+  if (process.env.TRUST_PROXY === '1') {
     const realIp = req.headers.get('x-real-ip');
     if (realIp && realIp.trim()) return realIp.trim();
 

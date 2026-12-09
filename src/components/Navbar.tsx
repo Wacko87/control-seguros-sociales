@@ -165,7 +165,7 @@ export default function Navbar({ children }: NavbarProps) {
               >
                 <div className="w-11 h-11 bg-white rounded-xl shadow-md border border-white/20 flex items-center justify-center p-1 group-hover:scale-105 transition-transform">
                   <img
-                    src="/logo.png"
+                    src="/logo.webp"
                     alt="AC"
                     className="w-full h-full object-contain"
                   />
@@ -180,7 +180,7 @@ export default function Navbar({ children }: NavbarProps) {
               >
                 <div className="bg-white/95 hover:bg-white p-3.5 rounded-2xl shadow-lg border border-white/20 flex flex-col items-center justify-center text-center transition-all duration-200 group-hover:shadow-blue-500/10 group-hover:border-blue-200">
                   <img
-                    src="/logo.png"
+                    src="/logo.webp"
                     alt="Asesoría Callejón"
                     className="h-14 w-auto object-contain max-w-[190px] drop-shadow-xs mb-1 transition-transform duration-200 group-hover:scale-[1.02]"
                   />
@@ -314,7 +314,7 @@ export default function Navbar({ children }: NavbarProps) {
           <Link href="/" className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="h-9 sm:h-10 px-2 sm:px-2.5 bg-white rounded-xl flex items-center justify-center shadow-sm border border-white/20 shrink-0">
               <img
-                src="/logo.png"
+                src="/logo.webp"
                 alt="Asesoría Callejón"
                 className="h-6 sm:h-7 w-auto object-contain max-w-[100px] sm:max-w-[120px]"
               />
@@ -354,7 +354,7 @@ export default function Navbar({ children }: NavbarProps) {
             <div className="text-center py-2 border-b border-slate-800">
               <div className="bg-white p-3 rounded-2xl shadow-sm border border-white/20 inline-block mb-2">
                 <img
-                  src="/logo.png"
+                  src="/logo.webp"
                   alt="Asesoría Callejón"
                   className="h-12 w-auto object-contain max-w-[180px] mx-auto"
                 />

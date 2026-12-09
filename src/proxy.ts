@@ -51,6 +51,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/auth') ||
     pathname === '/api/health' ||
     pathname === '/login' ||
+    pathname === '/privacidad' ||
+    pathname === '/robots.txt' ||
     pathname === '/favicon.ico' ||
     isStaticAsset
   ) {
