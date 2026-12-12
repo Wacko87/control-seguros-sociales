@@ -1,21 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteUser, getSessionUser, getUserById, updateUser } from '@/lib/auth';
+import { deleteUser, getUserById, updateUser } from '@/lib/auth';
+import { requireAdmin, requireAuth, requireUserMutationAccess } from '@/lib/authz';
 import { updateUserSchema } from '@/lib/validation';
 
 export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const sessionUser = await getSessionUser(req);
-  if (!sessionUser) {
-    return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  }
-  if (sessionUser.role !== 'admin') {
-    return NextResponse.json(
-      { success: false, error: 'Solo el Administrador puede modificar perfiles.' },
-      { status: 403 }
-    );
-  }
+  const { user: sessionUser, response } = await requireAuth(req);
+  if (response) return response;
+  const adminErr = requireAdmin(sessionUser, 'Solo el Administrador puede modificar perfiles.');
+  if (adminErr) return adminErr;
 
   try {
     const { id: idStr } = await context.params;
@@ -25,9 +20,8 @@ export async function PUT(
     }
 
     const targetUser = getUserById(id);
-    if (targetUser && targetUser.username.toLowerCase() === 'oscar' && sessionUser.username.toLowerCase() !== 'oscar') {
-      return NextResponse.json({ success: false, error: 'Usuario no encontrado' }, { status: 404 });
-    }
+    const accessErr = requireUserMutationAccess(sessionUser, targetUser);
+    if (accessErr) return accessErr;
 
     const body = await req.json().catch(() => null);
     const parsed = updateUserSchema.safeParse(body);
@@ -68,16 +62,10 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const sessionUser = await getSessionUser(req);
-  if (!sessionUser) {
-    return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  }
-  if (sessionUser.role !== 'admin') {
-    return NextResponse.json(
-      { success: false, error: 'Solo el Administrador puede eliminar perfiles.' },
-      { status: 403 }
-    );
-  }
+  const { user: sessionUser, response } = await requireAuth(req);
+  if (response) return response;
+  const adminErr = requireAdmin(sessionUser, 'Solo el Administrador puede eliminar perfiles.');
+  if (adminErr) return adminErr;
 
   const { id: idStr } = await context.params;
   const id = parseInt(idStr, 10);
@@ -89,9 +77,8 @@ export async function DELETE(
   }
 
   const targetUser = getUserById(id);
-  if (targetUser && targetUser.username.toLowerCase() === 'oscar' && sessionUser.username.toLowerCase() !== 'oscar') {
-    return NextResponse.json({ success: false, error: 'Usuario no encontrado' }, { status: 404 });
-  }
+  const accessErr = requireUserMutationAccess(sessionUser, targetUser);
+  if (accessErr) return accessErr;
 
   const res = deleteUser(id);
   if (!res.ok) {

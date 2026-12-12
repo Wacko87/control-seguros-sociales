@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/AppProviders';
 import { ConfirmModal, Modal } from '@/components/Modal';
+import { api, ApiError } from '@/lib/api-client';
 import { WhatsAppBroadcastModal } from '@/components/WhatsAppBroadcastModal';
 import { WhatsAppConfirmModal } from '@/components/WhatsAppConfirmModal';
 import type { Convenio, ConvenioControl } from '@/lib/types';
@@ -70,18 +71,14 @@ export default function ConveniosPage() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await fetch('/api/convenios');
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.error || 'Error al cargar convenios');
-        }
+        const json = await api.convenios.list();
         const list: Convenio[] = json.convenios || [];
         setConvenios(list);
         setSelectedId((prev) =>
           prev && list.some((c) => c.id === prev) ? prev : list[0]?.id ?? null
         );
-      } catch (err: any) {
-        toast.error(err?.message || 'Error al cargar convenios.');
+      } catch (err) {
+        toast.error(err instanceof ApiError ? err.message : 'Error al cargar convenios.');
       } finally {
         if (!silent) setLoading(false);
       }
@@ -121,30 +118,21 @@ export default function ConveniosPage() {
     setConvError(null);
     setSavingConv(true);
     try {
-      const res = await fetch(
-        editingConv ? `/api/convenios/${editingConv.id}` : '/api/convenios',
-        {
-          method: editingConv ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            nombre: convNombre,
-            codigo: convCodigo,
-            descripcion: convDesc,
-            color: convColor,
-          }),
-        }
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        setConvError(json?.error || 'Error al guardar el convenio.');
-        return;
-      }
+      const payload = {
+        nombre: convNombre,
+        codigo: convCodigo,
+        descripcion: convDesc,
+        color: convColor,
+      };
+      const json = editingConv
+        ? await api.convenios.update(editingConv.id, payload)
+        : await api.convenios.create(payload);
       setConvModalOpen(false);
       toast.success(editingConv ? 'Convenio actualizado.' : 'Convenio creado.');
       await loadData(true);
       if (json.convenio?.id) setSelectedId(json.convenio.id);
-    } catch {
-      setConvError('Error de red al guardar el convenio.');
+    } catch (err) {
+      setConvError(err instanceof ApiError ? err.message : 'Error de red al guardar el convenio.');
     } finally {
       setSavingConv(false);
     }
@@ -154,17 +142,12 @@ export default function ConveniosPage() {
     if (!deletingConv) return;
     setDeletingWorking(true);
     try {
-      const res = await fetch(`/api/convenios/${deletingConv.id}`, { method: 'DELETE' });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        toast.error(json?.error || 'No se pudo eliminar el convenio.');
-        return;
-      }
+      await api.convenios.remove(deletingConv.id);
       toast.success(`Convenio "${deletingConv.nombre}" eliminado.`);
       setDeletingConv(null);
       await loadData(true);
-    } catch {
-      toast.error('Error de conexión al eliminar el convenio.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error de conexión al eliminar el convenio.');
     } finally {
       setDeletingWorking(false);
     }
@@ -175,21 +158,16 @@ export default function ConveniosPage() {
     if (!selectedConvenio || !newCtrlName.trim()) return;
     setAddingCtrl(true);
     try {
-      const res = await fetch(`/api/convenios/${selectedConvenio.id}/controles`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nombre: newCtrlName, descripcion: newCtrlDesc }),
+      await api.convenios.addControl(selectedConvenio.id, {
+        nombre: newCtrlName,
+        descripcion: newCtrlDesc,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al añadir control');
-      }
       setNewCtrlName('');
       setNewCtrlDesc('');
       toast.success('Control añadido.');
       await loadData(true);
-    } catch (err: any) {
-      toast.error(err?.message || 'Error de conexión al añadir el control.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error de conexión al añadir el control.');
     } finally {
       setAddingCtrl(false);
     }
@@ -204,47 +182,34 @@ export default function ConveniosPage() {
   const saveEditControl = async (ctrlId: number) => {
     if (!selectedConvenio || !editCtrlName.trim()) return;
     try {
-      const res = await fetch(`/api/convenios/${selectedConvenio.id}/controles`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          controlId: ctrlId,
-          nombre: editCtrlName,
-          descripcion: editCtrlDesc,
-        }),
+      await api.convenios.updateControl(selectedConvenio.id, {
+        controlId: ctrlId,
+        nombre: editCtrlName,
+        descripcion: editCtrlDesc,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al actualizar control');
-      }
       setEditingCtrlId(null);
       toast.success('Control actualizado.');
       await loadData(true);
-    } catch (err: any) {
-      toast.error(err?.message || 'No se pudo actualizar el control.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'No se pudo actualizar el control.');
     }
   };
 
   const toggleControlActive = async (ctrl: ConvenioControl) => {
     if (!selectedConvenio) return;
     try {
-      const res = await fetch(`/api/convenios/${selectedConvenio.id}/controles`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ controlId: ctrl.id, activo: !ctrl.activo }),
+      await api.convenios.updateControl(selectedConvenio.id, {
+        controlId: ctrl.id,
+        activo: !ctrl.activo,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al cambiar estado del control');
-      }
       toast.info(
         ctrl.activo
           ? 'Control oculto para nuevos meses (se mantiene el historial pasado).'
           : 'Control activado nuevamente.'
       );
       await loadData(true);
-    } catch (err: any) {
-      toast.error(err?.message || 'Error de conexión.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error de conexión.');
     }
   };
 
@@ -263,12 +228,7 @@ export default function ConveniosPage() {
     );
     setReordering(true);
     try {
-      const res = await fetch(`/api/convenios/${selectedConvenio.id}/controles`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderedIds }),
-      });
-      if (!res.ok) throw new Error('Error al reordenar');
+      await api.convenios.reorderControls(selectedConvenio.id, orderedIds);
       await loadData(true);
     } catch {
       toast.error('No se pudo reordenar el control.');
@@ -282,14 +242,7 @@ export default function ConveniosPage() {
     if (!selectedConvenio || !deletingCtrl) return;
     setDeletingWorking(true);
     try {
-      const res = await fetch(
-        `/api/convenios/${selectedConvenio.id}/controles?controlId=${deletingCtrl.id}`,
-        { method: 'DELETE' }
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al eliminar el control');
-      }
+      const json = await api.convenios.deleteControl(selectedConvenio.id, deletingCtrl.id);
       toast.success(
         json.archived
           ? `Control "${deletingCtrl.nombre}" archivado (tenía historial en meses pasados y se ha preservado).`
@@ -297,8 +250,8 @@ export default function ConveniosPage() {
       );
       setDeletingCtrl(null);
       await loadData(true);
-    } catch (err: any) {
-      toast.error(err?.message || 'Error al eliminar control.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error al eliminar control.');
     } finally {
       setDeletingWorking(false);
     }

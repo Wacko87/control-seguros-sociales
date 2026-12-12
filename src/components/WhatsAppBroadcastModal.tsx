@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Modal } from './Modal';
 import { useToast } from './AppProviders';
+import { api, ApiError } from '@/lib/api-client';
 import type { Empresa, EmpresaControlMensual } from '@/lib/types';
 import { cleanPhone, matchSmartSearch } from '@/lib/formatters';
 import {
@@ -102,10 +103,10 @@ export function WhatsAppBroadcastModal({
   // Load gateway and templates from backend
   useEffect(() => {
     if (!open) return;
-    fetch('/api/whatsapp')
-      .then((res) => res.json())
+    api.whatsapp
+      .getConfig()
       .then((data) => {
-        if (data?.success && data.config) {
+        if (data?.config) {
           setGatewayConfig({
             phone: data.config.phone || '',
             status: data.config.status || 'pending_assignment',
@@ -167,32 +168,35 @@ export function WhatsAppBroadcastModal({
       setLoadingEmpresas(true);
       try {
         // Fetch monthly dashboard data to get the real-time status of controls (e.g. Jornadas reales)
-        const res = await fetch(`/api/controles-mensuales?anio=${anio}&mes=${mesNumero}`);
-        const data = await res.json();
-        if (data?.success && Array.isArray(data.empresas)) {
-          const filtered = (data.empresas as EmpresaControlMensual[]).filter(
-            (e) => e.convenio_id === convId
-          );
+        const data = await api.controles.getDashboard(anio, mesNumero);
+        if (Array.isArray(data.empresas)) {
+          const filtered = data.empresas.filter((e) => e.convenio_id === convId);
           setEmpresas(filtered);
         } else {
-          // Fallback to plain empresas list
-          const fallbackRes = await fetch(`/api/empresas?convenioId=${convId}&onlyActive=1&limit=500`);
-          const fallbackData = await fallbackRes.json();
-          if (fallbackData?.success) {
-            setEmpresas(
-              (fallbackData.empresas || []).map((e: Empresa) => ({
+          const fallbackParams = new URLSearchParams({
+            convenioId: String(convId),
+            onlyActive: '1',
+            limit: '500',
+          });
+          const fallbackData = await api.empresas.list(fallbackParams);
+          setEmpresas(
+            (fallbackData.empresas || []).map((e: Empresa) => ({
                 empresa_id: e.id,
                 nombre: e.nombre,
                 cif: e.cif,
                 ccc: e.ccc,
                 telefono: e.telefono || '',
                 convenio_id: e.convenio_id,
+                convenio_nombre: e.convenio_nombre || '',
+                convenio_color: e.convenio_color || '#0284c7',
                 trabajadora_id: e.trabajadora_id,
-                trabajadora_nombre: e.trabajadora_nombre,
-                trabajadora_color: e.trabajadora_color,
+                trabajadora_nombre: e.trabajadora_nombre ?? null,
+                trabajadora_color: e.trabajadora_color ?? null,
                 modalidad_pago: e.modalidad_pago,
                 notas_fijas: e.notas_fijas,
                 nota_mensual: '',
+                nota_actualizada_por: null,
+                nota_actualizada_en: null,
                 sin_movimiento: false,
                 prev_sin_movimiento: false,
                 total_controles: 0,
@@ -201,7 +205,6 @@ export function WhatsAppBroadcastModal({
                 controles: [],
               }))
             );
-          }
         }
       } catch {
         toast.error('Error al cargar las empresas del convenio.');
@@ -269,22 +272,14 @@ export function WhatsAppBroadcastModal({
     if (!editPhoneVal.trim()) return;
     setSavingPhone(true);
     try {
-      const res = await fetch(`/api/empresas/${empId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telefono: editPhoneVal.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data?.error || 'Error al guardar el teléfono');
-      }
+      await api.empresas.update(empId, { telefono: editPhoneVal.trim() });
       setEmpresas((prev) =>
         prev.map((e) => (e.empresa_id === empId ? { ...e, telefono: editPhoneVal.trim() } : e))
       );
       setEditingPhoneId(null);
       toast.success('Teléfono actualizado.');
-    } catch (err: any) {
-      toast.error(err?.message || 'No se pudo guardar el teléfono.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'No se pudo guardar el teléfono.');
     } finally {
       setSavingPhone(false);
     }

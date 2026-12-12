@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/AppProviders';
 import { ConfirmModal, Modal } from '@/components/Modal';
+import { api, ApiError } from '@/lib/api-client';
 import { WhatsAppBroadcastModal } from '@/components/WhatsAppBroadcastModal';
 import { WhatsAppConfirmModal } from '@/components/WhatsAppConfirmModal';
 import { formatShortDate, matchSmartSearch } from '@/lib/formatters';
@@ -176,30 +177,19 @@ export default function ControlMensualPage() {
       if (!silent) setLoading(true);
       setLoadError(null);
       try {
-        const headers: Record<string, string> = {};
-        if (etagRef.current) {
-          headers['If-None-Match'] = etagRef.current;
-        }
-
-        const res = await fetch(`/api/controles-mensuales?anio=${targetAnio}&mes=${targetMes}`, {
+        const result = await api.controles.getDashboardWithEtag(targetAnio, targetMes, {
+          etag: etagRef.current,
           signal: ctrl.signal,
-          headers,
         });
 
         // 304 Not Modified: Data is totally fresh! No JSON parsing, no re-render
-        if (res.status === 304) {
+        if (result.notModified) {
           return;
         }
-
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.error || `Error HTTP ${res.status}`);
+        if (result.etag) {
+          etagRef.current = result.etag;
         }
-        const newEtag = res.headers.get('etag');
-        if (newEtag) {
-          etagRef.current = newEtag;
-        }
-        setData(json);
+        setData(result.data);
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
         const msg = err?.message || 'Error cargando el control mensual.';
@@ -525,22 +515,14 @@ export default function ControlMensualPage() {
 
       inFlightRef.current += 1;
       try {
-        const res = await fetch('/api/controles-mensuales', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'single',
-            empresa_id: empresaId,
-            control_id: controlId,
-            anio,
-            mes,
-            completado: nextVal,
-          }),
+        await api.controles.toggleSingle({
+          mode: 'single',
+          empresa_id: empresaId,
+          control_id: controlId,
+          anio,
+          mes,
+          completado: nextVal,
         });
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.error || 'Error al guardar el control');
-        }
       } catch (err: any) {
         // Revert ONLY that specific control using functional state update
         setData((prev) => {
@@ -593,21 +575,13 @@ export default function ControlMensualPage() {
 
       inFlightRef.current += 1;
       try {
-        const res = await fetch('/api/controles-mensuales', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'all',
-            empresa_id: emp.empresa_id,
-            anio,
-            mes,
-            completado: markAll,
-          }),
+        await api.controles.toggleAllForEmpresa({
+          mode: 'all',
+          empresa_id: emp.empresa_id,
+          anio,
+          mes,
+          completado: markAll,
         });
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.error || 'Error al actualizar los controles');
-        }
         toast.success(
           markAll
             ? `${emp.nombre} marcada como liquidada al 100%.`
@@ -679,20 +653,12 @@ export default function ControlMensualPage() {
 
       inFlightRef.current += 1;
       try {
-        const res = await fetch('/api/controles-mensuales', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            empresa_id: emp.empresa_id,
-            anio,
-            mes,
-            sin_movimiento: nextVal,
-          }),
+        await api.controles.saveNota({
+          empresa_id: emp.empresa_id,
+          anio,
+          mes,
+          sin_movimiento: nextVal,
         });
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json?.success) {
-          throw new Error(json?.error || 'Error al actualizar estado mensual');
-        }
         toast.info(
           nextVal
             ? `${emp.nombre} marcada sin movimiento en ${MESES[mes - 1]}.`
@@ -734,22 +700,14 @@ export default function ControlMensualPage() {
     setBatchWorking(true);
     inFlightRef.current += 1;
     try {
-      const res = await fetch('/api/controles-mensuales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'batch',
-          empresa_ids: targetIds,
-          control_id: controlId,
-          anio,
-          mes,
-          completado,
-        }),
+      const json = await api.controles.toggleBatch({
+        mode: 'batch',
+        empresa_ids: targetIds,
+        control_id: controlId,
+        anio,
+        mes,
+        completado,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error en el marcado en bloque');
-      }
       toast.success(`Control actualizado en ${json.updated} empresa(s).`);
       setSelectedEmpresaIds((prev) => prev.filter((id) => !targetIds.includes(id)));
       await fetchDashboard(anio, mes, true);
@@ -764,18 +722,10 @@ export default function ControlMensualPage() {
   const handleBatchAssignWorker = async (targetIds: number[], trabajadoraId: number | null) => {
     if (isReadOnly || targetIds.length === 0) return;
     try {
-      const res = await fetch('/api/empresas', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: targetIds,
-          trabajadora_id: trabajadoraId,
-        }),
+      await api.empresas.bulkUpdate({
+        ids: targetIds,
+        trabajadora_id: trabajadoraId,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al reasignar trabajadora');
-      }
       toast.success(`${targetIds.length} empresa(s) asignadas correctamente.`);
       setSelectedEmpresaIds((prev) => prev.filter((id) => !targetIds.includes(id)));
       etagRef.current = null;
@@ -796,26 +746,14 @@ export default function ControlMensualPage() {
     if (!noteModalEmpresa || isClosed) return;
     setSavingNote(true);
     try {
-      const res = await fetch('/api/controles-mensuales', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          empresa_id: noteModalEmpresa.empresa_id,
-          anio,
-          mes,
-          nota: noteDraft,
-          sin_movimiento: noteSinMovDraft,
-          expected_actualizado_en: noteModalEmpresa.nota_actualizada_en,
-        }),
+      const json = await api.controles.saveNota({
+        empresa_id: noteModalEmpresa.empresa_id,
+        anio,
+        mes,
+        nota: noteDraft,
+        sin_movimiento: noteSinMovDraft,
+        expected_actualizado_en: noteModalEmpresa.nota_actualizada_en,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        toast.error(json?.error || 'No se pudo guardar la nota.');
-        if (res.status === 409) {
-          fetchDashboard(anio, mes, true);
-        }
-        return;
-      }
 
       setData((prev) => {
         if (!prev) return prev;
@@ -835,8 +773,11 @@ export default function ControlMensualPage() {
       });
       toast.success('Observación mensual guardada.');
       setNoteModalEmpresa(null);
-    } catch {
-      toast.error('Error de conexión al guardar la nota.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error de conexión al guardar la nota.');
+      if (err instanceof ApiError && err.status === 409) {
+        fetchDashboard(anio, mes, true);
+      }
     } finally {
       setSavingNote(false);
     }
@@ -846,19 +787,11 @@ export default function ControlMensualPage() {
     if (!confirmPeriodoAction) return;
     setPeriodoWorking(true);
     try {
-      const res = await fetch('/api/controles-mensuales', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: confirmPeriodoAction,
-          anio,
-          mes,
-        }),
+      await api.controles.setPeriodoEstado({
+        action: confirmPeriodoAction,
+        anio,
+        mes,
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al cambiar estado del mes');
-      }
       toast.success(
         confirmPeriodoAction === 'cerrar'
           ? `${MESES[mes - 1]} ${anio} cerrado e inmovilizado.`

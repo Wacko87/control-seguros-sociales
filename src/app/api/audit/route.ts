@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { getSessionUser } from '@/lib/auth';
+import {
+  requireAuth,
+  requireEmpresaOwnership,
+  requireOscar,
+} from '@/lib/authz';
 import {
   createConsistentBackup,
   createEncryptedBackup,
-  getEmpresaById,
   getRecentAuditLogs,
   getEmpresaAuditLogs,
   getDbDiagnostics,
@@ -15,8 +18,8 @@ import {
 } from '@/lib/db';
 
 export async function GET(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
 
   const action = req.nextUrl.searchParams.get('action');
 
@@ -27,13 +30,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'ID de empresa inválido' }, { status: 400 });
     }
     if (user.role === 'trabajadora') {
-      const emp = getEmpresaById(empresaId);
-      if (!emp || emp.trabajadora_id !== user.id) {
-        return NextResponse.json(
-          { success: false, error: 'Solo puedes consultar el historial de empresas de tu cartera.' },
-          { status: 403 }
-        );
-      }
+      const { response: ownershipErr } = requireEmpresaOwnership(user, empresaId, {
+        forbiddenMessage: 'Solo puedes consultar el historial de empresas de tu cartera.',
+      });
+      if (ownershipErr) return ownershipErr;
     }
     const limit = Math.min(100, Math.max(5, Number(req.nextUrl.searchParams.get('limit')) || 30));
     const logs = getEmpresaAuditLogs(empresaId, limit);
@@ -41,13 +41,11 @@ export async function GET(req: NextRequest) {
   }
 
   // Operaciones a nivel de sistema (auditoría general, diagnósticos, backup) restringidas exclusivamente a Oscar
-  const isOscar = user.username.toLowerCase() === 'oscar';
-  if (!isOscar) {
-    return NextResponse.json(
-      { success: false, error: 'Acceso restringido: únicamente Oscar tiene autorización para consultar auditoría, diagnósticos y copias de seguridad.' },
-      { status: 403 }
-    );
-  }
+  const oscarErr = requireOscar(
+    user,
+    'Acceso restringido: únicamente Oscar tiene autorización para consultar auditoría, diagnósticos y copias de seguridad.'
+  );
+  if (oscarErr) return oscarErr;
 
   // Diagnostics check
   if (action === 'diagnostics') {
@@ -69,17 +67,15 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
 
   // Operaciones de mantenimiento, optimización y restauración restringidas exclusivamente a Oscar
-  const isOscar = user.username.toLowerCase() === 'oscar';
-  if (!isOscar) {
-    return NextResponse.json(
-      { success: false, error: 'Acceso restringido: únicamente Oscar tiene autorización para realizar operaciones de mantenimiento y restauración.' },
-      { status: 403 }
-    );
-  }
+  const oscarErr = requireOscar(
+    user,
+    'Acceso restringido: únicamente Oscar tiene autorización para realizar operaciones de mantenimiento y restauración.'
+  );
+  if (oscarErr) return oscarErr;
 
   const action = req.nextUrl.searchParams.get('action');
 

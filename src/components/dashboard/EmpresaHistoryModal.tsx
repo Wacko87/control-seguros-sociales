@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { History, Clock, User, Calendar, RefreshCw } from 'lucide-react';
 import { Modal } from '@/components/Modal';
+import { api } from '@/lib/api-client';
 import type { Empresa, AuditLogEntry } from '@/lib/types';
 
 interface EmpresaHistoryModalProps {
@@ -25,10 +26,10 @@ export function EmpresaHistoryModal({
     let isMounted = true;
     setLoading(true);
 
-    fetch(`/api/audit?action=empresa&empresaId=${empresa.id}&limit=50`)
-      .then((res) => res.json())
+    api.audit
+      .listForEmpresa(empresa.id, 50)
       .then((data) => {
-        if (isMounted && data?.success && Array.isArray(data.logs)) {
+        if (isMounted && Array.isArray(data.logs)) {
           setLogs(data.logs);
         }
       })

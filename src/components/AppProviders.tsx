@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useCallback, useEffect, Suspense } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { api } from '@/lib/api-client';
 import type { AppUser } from '@/lib/types';
 import { AppTourController } from './AppTour';
 
@@ -59,12 +60,9 @@ export function AppProviders({
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/me');
-      if (res.ok) {
-        const json = await res.json();
-        if (json.authenticated && json.user) {
-          setUser(json.user);
-        }
+      const json = await api.auth.me();
+      if (json.authenticated && json.user) {
+        setUser(json.user);
       }
     } catch {
       // Ignore transient network errors

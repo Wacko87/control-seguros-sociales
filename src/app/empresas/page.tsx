@@ -6,13 +6,8 @@ import {
   Plus,
   Search,
   UploadCloud,
-  Download,
   Edit3,
   Trash2,
-  Save,
-  CheckCircle2,
-  AlertCircle,
-  FileSpreadsheet,
   CheckSquare,
   RotateCcw,
   UserCheck,
@@ -21,10 +16,13 @@ import {
   Eye,
 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/AppProviders';
-import { ConfirmModal, Modal } from '@/components/Modal';
+import { ConfirmModal } from '@/components/Modal';
 import { CccCopyButton } from '@/components/CccCopyButton';
+import { EmpresaFormModal } from '@/components/empresas/EmpresaFormModal';
+import { EmpresasImportModal } from '@/components/empresas/EmpresasImportModal';
+import { api, ApiError } from '@/lib/api-client';
 import { MODALIDAD_PAGO_LABELS } from '@/lib/constants';
-import type { AppUser, Convenio, Empresa, ModalidadPago } from '@/lib/types';
+import type { AppUser, Convenio, Empresa } from '@/lib/types';
 
 export default function EmpresasPage() {
   const { user: currentUser } = useAuth();
@@ -68,17 +66,6 @@ export default function EmpresasPage() {
   // Create / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Empresa | null>(null);
-  const [formNombre, setFormNombre] = useState('');
-  const [formCif, setFormCif] = useState('');
-  const [formCcc, setFormCcc] = useState('');
-  const [formTelefono, setFormTelefono] = useState('');
-  const [formConvenioId, setFormConvenioId] = useState<string>('');
-  const [formTrabajadoraId, setFormTrabajadoraId] = useState<string>('');
-  const [formModalidadPago, setFormModalidadPago] = useState<ModalidadPago>('domiciliacion');
-  const [formNotas, setFormNotas] = useState('');
-  const [formActiva, setFormActiva] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
 
   // Confirm delete modal
   const [deletingEmpresa, setDeletingEmpresa] = useState<Empresa | null>(null);
@@ -86,18 +73,6 @@ export default function EmpresasPage() {
 
   // Import Excel Modal
   const [importOpen, setImportOpen] = useState(false);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [updateExisting, setUpdateExisting] = useState(true);
-  const [createConvenios, setCreateConvenios] = useState(true);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<{
-    created: number;
-    updated: number;
-    skipped: number;
-    createdConvenios: string[];
-    errors: string[];
-  } | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Global keyboard shortcut: / or Cmd+K / Ctrl+K focuses search
@@ -126,10 +101,9 @@ export default function EmpresasPage() {
 
   const loadMeta = useCallback(async () => {
     try {
-      const [convRes, usrRes] = await Promise.all([fetch('/api/convenios'), fetch('/api/users')]);
-      const [convJson, usrJson] = await Promise.all([convRes.json(), usrRes.json()]);
-      if (convJson.success) setConvenios(convJson.convenios || []);
-      if (usrJson.success) setUsers(usrJson.users || []);
+      const [convJson, usrJson] = await Promise.all([api.convenios.list(), api.users.list()]);
+      setConvenios(convJson.convenios || []);
+      setUsers(usrJson.users || []);
     } catch {
       toast.error('Error al cargar convenios o equipo.');
     }
@@ -148,15 +122,11 @@ export default function EmpresasPage() {
       if (trabajadoraFilter !== 'all') params.set('trabajadoraId', trabajadoraFilter);
       if (modalidadFilter !== 'all') params.set('modalidadPago', modalidadFilter);
 
-      const res = await fetch(`/api/empresas?${params.toString()}`);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error al cargar empresas');
-      }
+      const json = await api.empresas.list(params);
       setEmpresas(json.empresas || []);
       setTotalEmpresas(json.total ?? 0);
-    } catch (err: any) {
-      toast.error(err?.message || 'Error al cargar empresas.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error al cargar empresas.');
     } finally {
       setLoading(false);
     }
@@ -180,95 +150,25 @@ export default function EmpresasPage() {
 
   const openCreateModal = () => {
     setEditing(null);
-    setFormNombre('');
-    setFormCif('');
-    setFormCcc('');
-    setFormTelefono('');
-    setFormConvenioId(convenios[0] ? String(convenios[0].id) : '');
-    setFormTrabajadoraId(currentUser ? String(currentUser.id) : '');
-    setFormModalidadPago('domiciliacion');
-    setFormNotas('');
-    setFormActiva(true);
-    setFormError(null);
     setModalOpen(true);
   };
 
   const openEditModal = (emp: Empresa) => {
     setEditing(emp);
-    setFormNombre(emp.nombre);
-    setFormCif(emp.cif || '');
-    setFormCcc(emp.ccc || '');
-    setFormTelefono(emp.telefono || '');
-    setFormConvenioId(String(emp.convenio_id));
-    setFormTrabajadoraId(emp.trabajadora_id ? String(emp.trabajadora_id) : '');
-    setFormModalidadPago(emp.modalidad_pago || 'sin_especificar');
-    setFormNotas(emp.notas_fijas || '');
-    setFormActiva(emp.activa);
-    setFormError(null);
     setModalOpen(true);
-  };
-
-  const handleSaveEmpresa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    if (!formNombre.trim() || !formConvenioId) {
-      setFormError('El nombre y el convenio son obligatorios.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const payload: any = {
-        nombre: formNombre,
-        cif: formCif,
-        ccc: formCcc,
-        telefono: formTelefono,
-        modalidad_pago: formModalidadPago,
-        notas_fijas: formNotas,
-      };
-      if (!editing || isAdmin) {
-        payload.convenio_id = Number(formConvenioId);
-      }
-      if (isAdmin) {
-        payload.trabajadora_id = formTrabajadoraId ? Number(formTrabajadoraId) : null;
-        payload.activa = formActiva;
-      }
-
-      const res = await fetch(editing ? `/api/empresas/${editing.id}` : '/api/empresas', {
-        method: editing ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        setFormError(json?.error || 'No se pudo guardar la empresa.');
-        return;
-      }
-      setModalOpen(false);
-      toast.success(editing ? 'Empresa actualizada.' : 'Empresa creada.');
-      await loadEmpresas();
-    } catch {
-      setFormError('Error de red al guardar.');
-    } finally {
-      setSaving(false);
-    }
   };
 
   const handleDeleteEmpresa = async () => {
     if (!isAdmin || !deletingEmpresa) return;
     setDeletingWorking(true);
     try {
-      const res = await fetch(`/api/empresas/${deletingEmpresa.id}`, { method: 'DELETE' });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'No se pudo eliminar');
-      }
+      await api.empresas.remove(deletingEmpresa.id);
       setSelectedIds((prev) => prev.filter((id) => id !== deletingEmpresa.id));
       toast.success(`Empresa "${deletingEmpresa.nombre}" eliminada.`);
       setDeletingEmpresa(null);
       await loadEmpresas();
-    } catch (err: any) {
-      toast.error(err?.message || 'Error al eliminar la empresa.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error al eliminar la empresa.');
     } finally {
       setDeletingWorking(false);
     }
@@ -308,63 +208,17 @@ export default function EmpresasPage() {
 
     setBulkWorking(true);
     try {
-      const res = await fetch('/api/empresas', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Error en la actualización masiva');
-      }
+      const json = await api.empresas.bulkUpdate(patch);
       toast.success(`${json.updatedCount} empresa(s) actualizada(s).`);
       setSelectedIds([]);
       setBulkTrabajadora('');
       setBulkConvenio('');
       setBulkModalidad('');
       await loadEmpresas();
-    } catch (err: any) {
-      toast.error(err?.message || 'Error al aplicar los cambios en bloque.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Error al aplicar los cambios en bloque.');
     } finally {
       setBulkWorking(false);
-    }
-  };
-
-  const handleImportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!importFile) return;
-    setImporting(true);
-    setImportError(null);
-    setImportResult(null);
-
-    try {
-      const fd = new FormData();
-      fd.append('file', importFile);
-      fd.append('updateExisting', String(updateExisting));
-      fd.append('createConvenios', String(createConvenios));
-
-      const res = await fetch('/api/empresas/import', {
-        method: 'POST',
-        body: fd,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        setImportError(json?.error || 'Error al importar el archivo.');
-        return;
-      }
-      setImportResult({
-        created: json.created,
-        updated: json.updated,
-        skipped: json.skipped,
-        createdConvenios: json.createdConvenios || [],
-        errors: json.errors || [],
-      });
-      toast.success(`Importación completada: ${json.created} creadas, ${json.updated} actualizadas.`);
-      await Promise.all([loadMeta(), loadEmpresas()]);
-    } catch {
-      setImportError('Error de conexión al subir el archivo.');
-    } finally {
-      setImporting(false);
     }
   };
 
@@ -395,12 +249,7 @@ export default function EmpresasPage() {
             <button
               type="button"
               data-tour="empresas-excel-actions"
-              onClick={() => {
-                setImportFile(null);
-                setImportResult(null);
-                setImportError(null);
-                setImportOpen(true);
-              }}
+              onClick={() => setImportOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer"
             >
               <UploadCloud className="w-4 h-4" />
@@ -874,315 +723,25 @@ export default function EmpresasPage() {
         )}
       </div>
 
-      {/* Create / Edit Modal */}
-      <Modal
+      <EmpresaFormModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={isReadOnly ? 'Ficha de Empresa (Solo Lectura)' : editing ? 'Editar Empresa' : 'Nueva Empresa'}
-      >
-        <form onSubmit={handleSaveEmpresa} className="p-6 space-y-4">
-          {isReadOnly && (
-            <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium">
-              Modo supervisión: Este perfil es de solo lectura y no puede modificar los datos.
-            </div>
-          )}
-          {formError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              {formError}
-            </div>
-          )}
+        editing={editing}
+        convenios={convenios}
+        trabajadoras={trabajadoras}
+        currentUserId={currentUser?.id}
+        isAdmin={isAdmin}
+        isReadOnly={isReadOnly}
+        onSaved={loadEmpresas}
+      />
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Nombre o Razón Social *
-            </label>
-            <input
-              type="text"
-              required
-              disabled={isReadOnly}
-              value={formNombre}
-              onChange={(e) => setFormNombre(e.target.value)}
-              placeholder="Ej. Restaurante La Brasa S.L."
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                CIF / NIF
-              </label>
-              <input
-                type="text"
-                disabled={isReadOnly}
-                value={formCif}
-                onChange={(e) => setFormCif(e.target.value)}
-                placeholder="B12345678"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                CCC Seg. Social
-              </label>
-              <input
-                type="text"
-                disabled={isReadOnly}
-                value={formCcc}
-                onChange={(e) => setFormCcc(e.target.value)}
-                placeholder="08123456789"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Teléfono
-              </label>
-              <input
-                type="tel"
-                disabled={isReadOnly}
-                value={formTelefono}
-                onChange={(e) => setFormTelefono(e.target.value)}
-                placeholder="Ej: 952 12 34 56"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Convenio *
-              </label>
-              <select
-                required
-                disabled={isReadOnly || Boolean(editing && !isAdmin)}
-                value={formConvenioId}
-                onChange={(e) => setFormConvenioId(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-              >
-                <option value="">Selecciona convenio...</option>
-                {convenios.map((c) => (
-                  <option key={c.id} value={String(c.id)}>
-                    {c.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Modalidad Pago TGSS
-              </label>
-              <select
-                disabled={isReadOnly}
-                value={formModalidadPago}
-                onChange={(e) => setFormModalidadPago(e.target.value as ModalidadPago)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-              >
-                {Object.entries(MODALIDAD_PAGO_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {isAdmin && (
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Trabajadora Asignada
-              </label>
-              <select
-                disabled={isReadOnly}
-                value={formTrabajadoraId}
-                onChange={(e) => setFormTrabajadoraId(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-              >
-                <option value="">Sin asignar</option>
-                {trabajadoras.map((w) => (
-                  <option key={w.id} value={String(w.id)}>
-                    {w.display_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Notas fijas (siempre visibles)
-            </label>
-            <textarea
-              rows={2}
-              disabled={isReadOnly}
-              value={formNotas}
-              onChange={(e) => setFormNotas(e.target.value)}
-              placeholder="Ej. Envían partes el día 25..."
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:bg-slate-100"
-            />
-          </div>
-
-          {isAdmin && (
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                disabled={isReadOnly}
-                checked={formActiva}
-                onChange={(e) => setFormActiva(e.target.checked)}
-                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-              />
-              Empresa activa (incluir en el control mensual)
-            </label>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
-            >
-              {isReadOnly ? 'Cerrar' : 'Cancelar'}
-            </button>
-            {!isReadOnly && (
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-60 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {saving ? 'Guardando...' : 'Guardar Empresa'}
-              </button>
-            )}
-          </div>
-        </form>
-      </Modal>
-
-      {/* Import Excel / CSV Modal */}
-      <Modal
+      <EmpresasImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="Importación Masiva desde Excel / CSV"
-        subtitle="Carga hasta 2.500 empresas (máx. 5 MB) preservando ceros iniciales en CCC"
-        maxWidthClass="max-w-xl"
-        icon={
-          <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-            <FileSpreadsheet className="w-5 h-5" />
-          </div>
-        }
-      >
-        <form onSubmit={handleImportSubmit} className="p-6 space-y-4">
-          <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-sky-900">
-              <p className="font-bold">Columnas recomendadas:</p>
-              <p className="text-sky-700 mt-0.5">
-                <code>Nombre</code>, <code>CIF</code>, <code>CCC</code>, <code>Convenio</code>,{' '}
-                <code>Trabajadora</code>, <code>Modalidad_Pago</code>, <code>Notas</code>
-              </p>
-            </div>
-            <a
-              href="/api/empresas/import"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-sky-700 border border-sky-300 hover:bg-sky-100 shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Descargar Plantilla
-            </a>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Archivo Excel (.xlsx, .xls) o CSV
-            </label>
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              required
-              onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-              className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-slate-300 rounded-xl p-2 cursor-pointer"
-            />
-          </div>
-
-          <div className="space-y-2 pt-1">
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={updateExisting}
-                onChange={(e) => setUpdateExisting(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600"
-              />
-              Actualizar existentes si coincide CIF o Nombre (sin borrar campos si vienen vacíos)
-            </label>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={createConvenios}
-                onChange={(e) => setCreateConvenios(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600"
-              />
-              Crear automáticamente convenios nuevos si no existen aún
-            </label>
-          </div>
-
-          {importError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              {importError}
-            </div>
-          )}
-
-          {importResult && (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1.5">
-              <div className="flex items-center gap-1.5 font-bold text-emerald-800">
-                <CheckCircle2 className="w-4 h-4" />
-                Importación completada
-              </div>
-              <p>
-                Creadas: <strong>{importResult.created}</strong> &bull; Actualizadas:{' '}
-                <strong>{importResult.updated}</strong> &bull; Omitidas:{' '}
-                <strong>{importResult.skipped}</strong>
-              </p>
-              {importResult.createdConvenios.length > 0 && (
-                <p>
-                  Convenios creados automáticamente:{' '}
-                  <strong>{importResult.createdConvenios.join(', ')}</strong>
-                </p>
-              )}
-              {importResult.errors.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-emerald-200 text-rose-700 space-y-1">
-                  <p className="font-bold">
-                    Avisos/errores ({importResult.errors.length}, mostrando primeros 15):
-                  </p>
-                  <div className="max-h-28 overflow-y-auto space-y-0.5">
-                    {importResult.errors.slice(0, 15).map((err, i) => (
-                      <div key={i}>• {err}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setImportOpen(false)}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer"
-            >
-              Cerrar
-            </button>
-            <button
-              type="submit"
-              disabled={importing || !importFile}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
-            >
-              <UploadCloud className="w-3.5 h-3.5" />
-              {importing ? 'Importando...' : 'Importar Empresas'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        onImported={async () => {
+          await Promise.all([loadMeta(), loadEmpresas()]);
+        }}
+      />
 
       {/* Confirm Delete Modal */}
       <ConfirmModal

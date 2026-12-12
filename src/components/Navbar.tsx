@@ -19,6 +19,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useAuth } from './AppProviders';
+import { api } from '@/lib/api-client';
 
 interface NavbarProps {
   children?: React.ReactNode;
@@ -52,7 +53,7 @@ export default function Navbar({ children }: NavbarProps) {
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await api.auth.logout();
     } finally {
       window.location.href = '/login';
     }

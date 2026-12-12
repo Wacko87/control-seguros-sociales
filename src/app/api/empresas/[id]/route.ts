@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionUser } from '@/lib/auth';
+import {
+  requireAdmin,
+  requireAuth,
+  requireEmpresaOwnership,
+  requireWritable,
+} from '@/lib/authz';
 import {
   deleteEmpresa,
-  getEmpresaById,
   updateEmpresa,
   validateForeignKeysForEmpresa,
 } from '@/lib/db';
@@ -12,14 +16,13 @@ export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role === 'lector') {
-    return NextResponse.json(
-      { success: false, error: 'El perfil de solo lectura no tiene permisos para modificar empresas.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const writableErr = requireWritable(
+    user,
+    'El perfil de solo lectura no tiene permisos para modificar empresas.'
+  );
+  if (writableErr) return writableErr;
 
   try {
     const { id: idStr } = await context.params;
@@ -28,10 +31,11 @@ export async function PUT(
       return NextResponse.json({ success: false, error: 'ID inválido' }, { status: 400 });
     }
 
-    const existing = getEmpresaById(id);
-    if (!existing) {
-      return NextResponse.json({ success: false, error: 'Empresa no encontrada' }, { status: 404 });
-    }
+    const { empresa: existing, response: ownershipErr } = requireEmpresaOwnership(user, id, {
+      allowNotFound: true,
+      forbiddenMessage: 'Solo puedes editar empresas asignadas a tu cartera.',
+    });
+    if (ownershipErr) return ownershipErr;
 
     const body = await req.json().catch(() => null);
     const parsed = updateEmpresaSchema.safeParse({
@@ -49,12 +53,6 @@ export async function PUT(
     // Strict RBAC: trabajadoras can only update basic details/notes of their own assigned companies,
     // and only Admin can reassign trabajadora_id, change convenio_id, or toggle activa.
     if (user.role !== 'admin') {
-      if (existing.trabajadora_id !== user.id) {
-        return NextResponse.json(
-          { success: false, error: 'Solo puedes editar empresas asignadas a tu cartera.' },
-          { status: 403 }
-        );
-      }
       if (
         (parsed.data.trabajadora_id !== undefined && parsed.data.trabajadora_id !== existing.trabajadora_id) ||
         (parsed.data.convenio_id !== undefined && parsed.data.convenio_id !== existing.convenio_id) ||
@@ -90,20 +88,15 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role === 'lector') {
-    return NextResponse.json(
-      { success: false, error: 'El perfil de solo lectura no tiene permisos para modificar empresas.' },
-      { status: 403 }
-    );
-  }
-  if (user.role !== 'admin') {
-    return NextResponse.json(
-      { success: false, error: 'Solo el Administrador puede eliminar empresas.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const writableErr = requireWritable(
+    user,
+    'El perfil de solo lectura no tiene permisos para modificar empresas.'
+  );
+  if (writableErr) return writableErr;
+  const adminErr = requireAdmin(user, 'Solo el Administrador puede eliminar empresas.');
+  if (adminErr) return adminErr;
 
   const { id: idStr } = await context.params;
   const id = parseInt(idStr, 10);

@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSessionUser } from '@/lib/auth';
+import {
+  requireAdmin,
+  requireAuth,
+  requireEmpresaOwnership,
+  requireEmpresasBatchOwnership,
+  requireWritable,
+} from '@/lib/authz';
 import {
   cerrarPeriodoMensual,
   getDashboardMensual,
-  getEmpresaById,
   getPeriodChecksum,
   reabrirPeriodoMensual,
   saveNotaMensual,
@@ -69,8 +74,8 @@ const periodoActionSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
 
   const sp = req.nextUrl.searchParams;
   const p = parseStrictPeriodo(sp.get('anio'), sp.get('mes'));
@@ -105,14 +110,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role === 'lector') {
-    return NextResponse.json(
-      { success: false, error: 'El perfil de solo lectura (supervisión) no tiene permisos para marcar controles.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const writableErr = requireWritable(
+    user,
+    'El perfil de solo lectura (supervisión) no tiene permisos para marcar controles.'
+  );
+  if (writableErr) return writableErr;
 
   try {
     const raw = await req.json().catch(() => null);
@@ -126,27 +130,17 @@ export async function POST(req: NextRequest) {
     }
 
     const body = parsed.data;
-    if (user.role !== 'admin') {
-      if (body.mode === 'batch') {
-        for (const eid of body.empresa_ids) {
-          const emp = getEmpresaById(eid);
-          if (!emp || emp.trabajadora_id !== user.id) {
-            return NextResponse.json(
-              { success: false, error: 'Solo puedes modificar controles de empresas asignadas a tu cartera.' },
-              { status: 403 }
-            );
-          }
-        }
-      } else {
-        const emp = getEmpresaById(body.empresa_id);
-        if (!emp || emp.trabajadora_id !== user.id) {
-          return NextResponse.json(
-            { success: false, error: 'Solo puedes modificar controles de empresas asignadas a tu cartera.' },
-            { status: 403 }
-          );
-        }
-      }
-    }
+    const ownershipErr =
+      body.mode === 'batch'
+        ? requireEmpresasBatchOwnership(
+            user,
+            body.empresa_ids,
+            'Solo puedes modificar controles de empresas asignadas a tu cartera.'
+          )
+        : requireEmpresaOwnership(user, body.empresa_id, {
+            forbiddenMessage: 'Solo puedes modificar controles de empresas asignadas a tu cartera.',
+          }).response;
+    if (ownershipErr) return ownershipErr;
 
     if (body.mode === 'all') {
       const result = toggleEmpresaCompletaMensual({
@@ -207,14 +201,13 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role === 'lector') {
-    return NextResponse.json(
-      { success: false, error: 'El perfil de solo lectura (supervisión) no tiene permisos para modificar notas ni estados.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const writableErr = requireWritable(
+    user,
+    'El perfil de solo lectura (supervisión) no tiene permisos para modificar notas ni estados.'
+  );
+  if (writableErr) return writableErr;
 
   try {
     const raw = await req.json().catch(() => null);
@@ -226,15 +219,10 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    if (user.role !== 'admin') {
-      const emp = getEmpresaById(parsed.data.empresa_id);
-      if (!emp || emp.trabajadora_id !== user.id) {
-        return NextResponse.json(
-          { success: false, error: 'Solo puedes modificar notas de empresas asignadas a tu cartera.' },
-          { status: 403 }
-        );
-      }
-    }
+    const { response: ownershipErr } = requireEmpresaOwnership(user, parsed.data.empresa_id, {
+      forbiddenMessage: 'Solo puedes modificar notas de empresas asignadas a tu cartera.',
+    });
+    if (ownershipErr) return ownershipErr;
 
     const saved = saveNotaMensual({
       ...parsed.data,
@@ -257,14 +245,10 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role !== 'admin') {
-    return NextResponse.json(
-      { success: false, error: 'Solo el Administrador puede cerrar o reabrir meses.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const adminErr = requireAdmin(user, 'Solo el Administrador puede cerrar o reabrir meses.');
+  if (adminErr) return adminErr;
 
   const raw = await req.json().catch(() => null);
   const parsed = periodoActionSchema.safeParse(raw);

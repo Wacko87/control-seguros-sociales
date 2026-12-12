@@ -13,6 +13,7 @@ import {
   AlertCircle,
   KeyRound,
 } from 'lucide-react';
+import { api, ApiError } from '@/lib/api-client';
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '';
 
@@ -69,31 +70,24 @@ function LoginForm() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username,
-          password,
-          ...(TURNSTILE_SITE_KEY ? { turnstileToken } : {}),
-        }),
+      await api.auth.login({
+        username,
+        password,
+        ...(TURNSTILE_SITE_KEY ? { turnstileToken } : {}),
       });
-
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        router.push(safeFrom);
-        router.refresh();
-      } else {
-        setError(data.error || 'Usuario o contraseña incorrectos.');
+      router.push(safeFrom);
+      router.refresh();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || 'Usuario o contraseña incorrectos.');
         const win = window as unknown as { turnstile?: { reset: (id: string) => void } };
         if (widgetIdRef.current && win.turnstile) {
           win.turnstile.reset(widgetIdRef.current);
           setTurnstileToken('');
         }
+      } else {
+        setError('Error de conexión con el servidor. Inténtalo de nuevo.');
       }
-    } catch {
-      setError('Error de conexión con el servidor. Inténtalo de nuevo.');
     } finally {
       setLoading(false);
     }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionUser } from '@/lib/auth';
+import { requireAdmin, requireAuth, requireOscar, requireWritable } from '@/lib/authz';
 import {
   bulkUpdateEmpresas,
   clearAllEmpresasAndLogs,
@@ -12,8 +12,8 @@ import { bulkEmpresaPatchSchema, createEmpresaSchema, modalidadPagoSchema } from
 import type { ModalidadPago } from '@/lib/types';
 
 export async function GET(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
 
   const sp = req.nextUrl.searchParams;
   const search = sp.get('search') || undefined;
@@ -52,14 +52,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role === 'lector') {
-    return NextResponse.json(
-      { success: false, error: 'El perfil de solo lectura no tiene permisos para crear empresas.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const writableErr = requireWritable(
+    user,
+    'El perfil de solo lectura no tiene permisos para crear empresas.'
+  );
+  if (writableErr) return writableErr;
 
   try {
     const body = await req.json().catch(() => null);
@@ -99,14 +98,10 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role !== 'admin') {
-    return NextResponse.json(
-      { success: false, error: 'Solo el Administrador puede reasignar empresas en bloque.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const adminErr = requireAdmin(user, 'Solo el Administrador puede reasignar empresas en bloque.');
+  if (adminErr) return adminErr;
 
   try {
     const body = await req.json().catch(() => null);
@@ -138,19 +133,15 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  if (user.role !== 'admin') {
-    return NextResponse.json({ success: false, error: 'Solo Administrador' }, { status: 403 });
-  }
-
-  const isOscar = user.username.toLowerCase() === 'oscar';
-  if (!isOscar) {
-    return NextResponse.json(
-      { success: false, error: 'Acceso denegado: únicamente Oscar tiene autorización para vaciar la base de datos.' },
-      { status: 403 }
-    );
-  }
+  const { user, response } = await requireAuth(req);
+  if (response) return response;
+  const adminErr = requireAdmin(user, 'Solo Administrador');
+  if (adminErr) return adminErr;
+  const oscarErr = requireOscar(
+    user,
+    'Acceso denegado: únicamente Oscar tiene autorización para vaciar la base de datos.'
+  );
+  if (oscarErr) return oscarErr;
 
   if (req.nextUrl.searchParams.get('scope') !== 'all') {
     return NextResponse.json({ success: false, error: 'Parámetro scope inválido' }, { status: 400 });
