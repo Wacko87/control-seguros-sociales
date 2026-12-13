@@ -340,7 +340,7 @@ export default function EmpresasPage() {
             type="text"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Buscar por nombre, CIF, CCC o notas..."
+            placeholder="Buscar empresa, CIF o CCC..."
             className="w-full pl-10 pr-12 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
           />
           <kbd className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-white border border-slate-200 rounded shadow-xs pointer-events-none">
@@ -521,8 +521,9 @@ export default function EmpresasPage() {
             <p className="text-sm font-bold text-slate-700">No hay empresas registradas con ese filtro</p>
           </div>
         ) : (
-          <div data-tour="empresas-table" className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div data-tour="empresas-table">
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   {!isReadOnly && isAdmin && (
@@ -674,6 +675,87 @@ export default function EmpresasPage() {
                 })}
               </tbody>
             </table>
+            </div>
+
+            {/* Mobile Card View (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {empresas.map((emp) => {
+                const isSelected = selectedIds.includes(emp.id);
+                return (
+                  <div
+                    key={`mobile-${emp.id}`}
+                    className={`p-4 space-y-2.5 ${!emp.activa ? 'opacity-60 bg-slate-50/60' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {!isReadOnly && isAdmin && (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOne(emp.id)}
+                            className="mt-1 rounded border-slate-300 text-sky-600 cursor-pointer shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 text-sm break-words">
+                            {emp.nombre}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono text-slate-500 mt-0.5">
+                            {emp.cif && <span>{emp.cif}</span>}
+                            {emp.ccc && <CccCopyButton ccc={emp.ccc} />}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(emp)}
+                          className="p-2 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 cursor-pointer"
+                          title={isReadOnly ? 'Ver ficha' : 'Editar empresa'}
+                        >
+                          {isReadOnly ? <Eye className="w-4 h-4" /> : <Edit3 className="w-4 h-4" />}
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setDeletingEmpresa(emp)}
+                            className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Eliminar empresa"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700"
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: emp.convenio_color || '#64748b' }}
+                        />
+                        {emp.convenio_nombre}
+                      </span>
+                      {emp.trabajadora_nombre && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold">
+                          {emp.trabajadora_nombre}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200 text-slate-600">
+                        {MODALIDAD_PAGO_LABELS[emp.modalidad_pago] || emp.modalidad_pago}
+                      </span>
+                      {!emp.activa && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
+                          Inactiva
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

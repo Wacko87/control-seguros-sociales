@@ -1290,15 +1290,26 @@ export default function ControlMensualPage() {
                 className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
               >
                 {/* Convenio Group Header */}
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={!isCollapsed}
                   onClick={() =>
                     setCollapsedConvenios((prev) => ({
                       ...prev,
                       [group.convenio_id]: !prev[group.convenio_id],
                     }))
                   }
-                  className="w-full px-5 py-4 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors cursor-pointer text-left"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setCollapsedConvenios((prev) => ({
+                        ...prev,
+                        [group.convenio_id]: !prev[group.convenio_id],
+                      }));
+                    }
+                  }}
+                  className="w-full px-5 py-4 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-inset"
                 >
                   <div className="flex items-center gap-3">
                     <span
@@ -1420,7 +1431,7 @@ export default function ControlMensualPage() {
                       <ChevronUp className="w-5 h-5 text-slate-400 shrink-0" />
                     )}
                   </div>
-                </button>
+                </div>
 
                 {/* Batch Action Bar inside Convenio */}
                 {!isCollapsed && !isClosed && !isReadOnly && selectedInGroup.length > 0 && controlsHeader.length > 0 && (

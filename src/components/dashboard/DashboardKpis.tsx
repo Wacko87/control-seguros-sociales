@@ -32,8 +32,8 @@ export function DashboardKpis({
         onClick={() => setEstadoFilter('all')}
         className="text-left bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 hover:border-sky-300 shadow-sm cursor-pointer transition-all min-w-0"
       >
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider truncate">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider leading-tight">
             Empresas a Liquidar
           </span>
           <div className="p-1.5 sm:p-2 rounded-xl bg-sky-50 text-sky-600 shrink-0">
